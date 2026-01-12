@@ -176,6 +176,10 @@ As a CreatorVault administrator, I want to dynamically discover and register MCP
 - **FR-012**: System MUST configure MCP server integration properly to enable AI access to CreatorVault tools
 - **FR-013**: System MUST implement optimized system prompts that enhance AI's content creation capabilities
 - **FR-014**: System MUST mount the MCP server as a sub-application within FastAPI to provide unified endpoints at `/api/v1/mcp`
+- **FR-015**: System MUST enforce 32KB content size limit on individual chat messages to prevent abuse and maintain performance
+- **FR-016**: System MUST apply 30-second timeout on MCP tool invocations before considering them failed
+- **FR-017**: System MUST implement rate limiting of 10 requests per minute per user on chat API endpoints
+- **FR-018**: System MUST configure PostgreSQL connection pool with 20 base connections and 10 overflow capacity
 
 ### Key Entities _(include if feature involves data)_
 
@@ -193,3 +197,13 @@ As a CreatorVault administrator, I want to dynamically discover and register MCP
 - **SC-003**: Users can successfully create, read, update, and search their content ideas through AI chat interactions with 95% success rate
 - **SC-004**: System handles concurrent chat sessions for 100+ users without performance degradation
 - **SC-005**: MCP tool invocations complete within 5 seconds 95% of the time and provide meaningful error handling when they fail
+
+## Clarifications
+
+### Session 2026-01-12
+
+- Q: For the streaming chat endpoint, what should be the maximum acceptable response time for each token during the streaming process? → A: 200ms per token
+- Q: What should be the maximum content size limit for individual chat messages to prevent abuse and maintain system performance? → A: 32KB limit
+- Q: For MCP tool invocations during chat conversations, what should be the maximum timeout before the system considers the tool call failed? → A: 30 seconds
+- Q: What should be the rate limiting threshold for chat API endpoints to prevent abuse while allowing legitimate usage? → A: 10 requests per minute per user
+- Q: For the PostgreSQL database connection pool, what should be the base and maximum connection limits to handle expected concurrent usage? → A: 20 base with 10 overflow
