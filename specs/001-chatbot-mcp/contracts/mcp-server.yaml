@@ -1,0 +1,328 @@
+openapi: 3.0.3
+info:
+  title: CreatorVault MCP Server API
+  description: Model Context Protocol (MCP) server for CreatorVault tools
+  version: 1.0.0
+servers:
+  - url: http://localhost:8001
+    description: Local MCP server
+paths:
+  /health:
+    get:
+      summary: Health check endpoint
+      description: Checks the health status of the MCP server
+      operationId: healthCheck
+      tags:
+        - Health
+      responses:
+        '200':
+          description: Server is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "healthy"
+                  timestamp:
+                    type: string
+                    format: date-time
+                    example: "2026-01-12T10:00:00Z"
+
+  /mcp/tools/list:
+    get:
+      summary: List available MCP tools
+      description: Returns a list of all available MCP tools with their schemas
+      operationId: listTools
+      tags:
+        - Tools
+      responses:
+        '200':
+          description: List of available tools
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tools:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MCPTool'
+              example:
+                tools:
+                  - name: "create_idea"
+                    description: "Creates a new content idea"
+                    input_schema:
+                      type: object
+                      properties:
+                        title:
+                          type: string
+                          description: "Title of the idea"
+                        description:
+                          type: string
+                          description: "Detailed description of the idea"
+                        tags:
+                          type: array
+                          items:
+                            type: string
+                          description: "Tags for categorizing the idea"
+                      required:
+                        - title
+                        - description
+                  - name: "get_ideas"
+                    description: "Retrieves user's content ideas"
+                    input_schema:
+                      type: object
+                      properties:
+                        limit:
+                          type: integer
+                          description: "Maximum number of ideas to return"
+                        offset:
+                          type: integer
+                          description: "Offset for pagination"
+                        tags:
+                          type: array
+                          items:
+                            type: string
+                          description: "Filter by specific tags"
+                        search_query:
+                          type: string
+                          description: "Search term to match against titles and descriptions"
+                      default:
+                        limit: 10
+                        offset: 0
+
+  /mcp/tools/invoke:
+    post:
+      summary: Invoke an MCP tool
+      description: Invokes a specific MCP tool with provided parameters
+      operationId: invokeTool
+      tags:
+        - Tools
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ToolInvocationRequest'
+            example:
+              tool_name: "create_idea"
+              parameters:
+                title: "AI in Content Creation"
+                description: "Exploring how AI can assist content creators"
+                tags: ["AI", "content", "technology"]
+      responses:
+        '200':
+          description: Tool invocation result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ToolInvocationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /mcp/session/init:
+    post:
+      summary: Initialize a new MCP session
+      description: Sets up a new session context for tool invocations
+      operationId: initSession
+      tags:
+        - Session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SessionInitRequest'
+      responses:
+        '200':
+          description: Session initialized successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionInitResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+components:
+  schemas:
+    MCPTool:
+      type: object
+      required:
+        - name
+        - description
+        - input_schema
+      properties:
+        name:
+          type: string
+          description: "Unique name of the tool"
+          example: "create_idea"
+        description:
+          type: string
+          description: "Human-readable description of what the tool does"
+          example: "Creates a new content idea"
+        input_schema:
+          type: object
+          description: "JSON Schema defining the expected input parameters"
+          example:
+            type: object
+            properties:
+              title:
+                type: string
+              description:
+                type: string
+            required:
+              - title
+              - description
+
+    ToolInvocationRequest:
+      type: object
+      required:
+        - tool_name
+        - parameters
+      properties:
+        tool_name:
+          type: string
+          description: "Name of the tool to invoke"
+          example: "create_idea"
+        parameters:
+          type: object
+          description: "Parameters to pass to the tool"
+          example:
+            title: "AI in Content Creation"
+            description: "Exploring how AI can assist content creators"
+            tags: ["AI", "content", "technology"]
+        session_id:
+          type: string
+          format: uuid
+          description: "Optional session ID for context"
+          example: "a1b2c3d4-e5f6-7890-1234-567890abcdef"
+
+    ToolInvocationResponse:
+      type: object
+      required:
+        - success
+        - result
+      properties:
+        success:
+          type: boolean
+          description: "Whether the tool invocation was successful"
+          example: true
+        result:
+          type: object
+          description: "Result returned by the tool"
+          example:
+            id: "b2c3d4e5-f6g7-8901-2345-67890abcdef1"
+            title: "AI in Content Creation"
+            description: "Exploring how AI can assist content creators"
+            tags: ["AI", "content", "technology"]
+            created_at: "2026-01-12T10:00:00Z"
+        error:
+          type: string
+          description: "Error message if the invocation failed"
+          example: "Tool not found"
+        execution_time_ms:
+          type: integer
+          description: "Time taken to execute the tool in milliseconds"
+          example: 150
+
+    SessionInitRequest:
+      type: object
+      properties:
+        user_context:
+          type: object
+          description: "User-specific context to initialize the session with"
+          example:
+            user_id: "b2c3d4e5-f6g7-8901-2345-67890abcdef1"
+            preferences:
+              default_model: "openai/gpt-4"
+              temperature: 0.7
+        session_metadata:
+          type: object
+          description: "Additional metadata for the session"
+          example:
+            conversation_topic: "Content ideation"
+            purpose: "Blog post ideas"
+
+    SessionInitResponse:
+      type: object
+      required:
+        - session_id
+        - initialized
+      properties:
+        session_id:
+          type: string
+          format: uuid
+          description: "ID of the initialized session"
+          example: "a1b2c3d4-e5f6-7890-1234-567890abcdef"
+        initialized:
+          type: boolean
+          description: "Whether the session was successfully initialized"
+          example: true
+        tools_available:
+          type: array
+          items:
+            type: string
+          description: "List of tools available in this session"
+          example: ["create_idea", "get_ideas", "update_idea", "delete_idea"]
+
+    Error:
+      type: object
+      required:
+        - detail
+      properties:
+        detail:
+          type: string
+          description: Human-readable error message
+          example: "Invalid input provided"
+        code:
+          type: string
+          description: Machine-readable error code
+          example: "INVALID_INPUT"
+        status_code:
+          type: integer
+          description: HTTP status code
+          example: 400
+
+  responses:
+    BadRequest:
+      description: Bad request - invalid input provided
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    UnprocessableEntity:
+      description: Unprocessable entity - validation error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    InternalServerError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+tags:
+  - name: Health
+    description: Server health and status endpoints
+  - name: Tools
+    description: MCP tools discovery and invocation endpoints
+  - name: Session
+    description: Session management endpoints
