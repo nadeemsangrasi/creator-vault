@@ -1,5 +1,6 @@
 """Application configuration using Pydantic Settings."""
 from functools import lru_cache
+from typing import Optional
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -39,6 +40,72 @@ class Settings(BaseSettings):
     PORT: int = Field(
         default=8000,
         description="Server port"
+    )
+
+    # Chat Configuration
+    CHAT_MAX_TOKENS: int = Field(
+        default=4000,
+        description="Maximum tokens for chat responses"
+    )
+    CHAT_TEMPERATURE: float = Field(
+        default=0.7,
+        ge=0.0,
+        le=2.0,
+        description="Temperature for response generation"
+    )
+
+    # OpenAI Configuration
+    OPENAI_API_KEY: str = Field(
+        default="",
+        description="OpenAI API key"
+    )
+    OPENAI_DEFAULT_MODEL: str = Field(
+        default="gpt-4o",
+        description="Default model for chat"
+    )
+    OPENAI_API_TIMEOUT: int = Field(
+        default=120,
+        description="OpenAI API timeout in seconds"
+    )
+
+    # OpenRouter Configuration (for flexible model selection)
+    OPENROUTER_API_KEY: str = Field(
+        default="",
+        description="OpenRouter API key for flexible model selection"
+    )
+    OPENROUTER_BASE_URL: str = Field(
+        default="https://openrouter.ai/api/v1",
+        description="OpenRouter base URL"
+    )
+
+    # MCP Server Configuration
+    MCP_SERVER_HOST: str = Field(
+        default="0.0.0.0",
+        description="MCP server host"
+    )
+    MCP_SERVER_PORT: int = Field(
+        default=8001,
+        description="MCP server port"
+    )
+    MCP_TOOL_TIMEOUT: int = Field(
+        default=30,
+        description="MCP tool invocation timeout in seconds"
+    )
+
+    # Rate Limiting Configuration
+    RATE_LIMIT_REQUESTS_PER_MINUTE: int = Field(
+        default=10,
+        description="Rate limit: requests per minute per user"
+    )
+    RATE_LIMIT_WINDOW_SECONDS: int = Field(
+        default=60,
+        description="Rate limit window in seconds"
+    )
+
+    # Content Size Limits
+    MAX_MESSAGE_CONTENT_SIZE: int = Field(
+        default=32768,
+        description="Maximum message content size in bytes (32KB)"
     )
 
     model_config = SettingsConfigDict(

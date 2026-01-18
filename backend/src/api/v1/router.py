@@ -2,7 +2,7 @@
 from fastapi import APIRouter
 
 # Import endpoint routers
-from src.api.v1.endpoints import ideas, users
+from src.api.v1.endpoints import ideas, users, chat
 
 # Create v1 API router
 api_router = APIRouter()
@@ -10,3 +10,4 @@ api_router = APIRouter()
 # Register endpoint routers with authentication
 api_router.include_router(ideas.router, tags=["Ideas"])
 api_router.include_router(users.router, tags=["Users"])
+api_router.include_router(chat.router, prefix="/chat", tags=["Chat"])

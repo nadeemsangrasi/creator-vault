@@ -69,7 +69,7 @@ class IdeaService:
             HTTPException: 404 if not found, 403 if not authorized
         """
         idea = await self.repository.get_by_id_and_user(idea_id, user_id)
-
+        print("get idea 2", idea)
         if not idea:
             logger.warning("Idea not found or unauthorized", idea_id=str(idea_id), user_id=user_id)
             raise HTTPException(

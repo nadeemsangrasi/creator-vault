@@ -15,13 +15,21 @@ settings = get_settings()
 configure_logging(settings.LOG_LEVEL)
 logger = get_logger(__name__)
 
+# Import MCP server (FastMCP with stateless_http=True)
+from src.agents.mcp_server import mcp
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Application lifespan events (startup and shutdown)."""
+    """Application lifespan events (startup and shutdown) with MCP session manager."""
     # Startup
     logger.info("Starting CreatorVault Backend API", version="0.1.0")
-    yield
+    logger.info("MCP server available at: http://localhost:8000/mcp/mcp")
+
+    # Run MCP session manager during app lifecycle
+    async with mcp.session_manager.run():
+        yield
+
     # Shutdown
     logger.info("Shutting down CreatorVault Backend API")
     await close_db_connection()
@@ -59,6 +67,11 @@ app.include_router(health.router)
 # Register API v1 routers (authenticated endpoints)
 from src.api.v1.router import api_router
 app.include_router(api_router, prefix="/api/v1")
+
+# Mount MCP server at /mcp using streamable_http_app()
+# Agent connects via: MCPServerStreamableHttp(params={"url": "http://localhost:8000/mcp/mcp"})
+app.mount("/mcp", mcp.streamable_http_app())
+logger.info("MCP server mounted at /mcp")
 
 
 # Root endpoint
