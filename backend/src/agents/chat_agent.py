@@ -11,21 +11,26 @@ try:
         Agent,
         Runner,
         OpenAIChatCompletionsModel,
-        RunConfig,
         ModelSettings,
+        ItemHelpers,
+        set_tracing_disabled,
     )
-    from agents.models import ChatModel
-    from agents import MCPServerStdio, HostedMCPTool
-except ImportError:
+    from agents.mcp import MCPServerStreamableHttp, MCPServerStreamableHttpParams
+    from openai.types.responses import ResponseTextDeltaEvent
+
+    # Disable tracing for performance
+    set_tracing_disabled(disabled=True)
+except ImportError as e:
     # Fallback for when agents SDK is not available during testing
     Agent = None
     Runner = None
     OpenAIChatCompletionsModel = None
-    RunConfig = None
     ModelSettings = None
-    ChatModel = None
-    MCPServerStdio = None
-    HostedMCPTool = None
+    ItemHelpers = None
+    MCPServerStreamableHttp = None
+    MCPServerStreamableHttpParams = None
+    ResponseTextDeltaEvent = None
+    set_tracing_disabled = None
 
 from src.core.config import get_settings
 from src.core.logging import get_logger
@@ -51,6 +56,7 @@ class ChatAgent:
         user_id: Optional[str] = None,
         model: Optional[str] = None,
         temperature: Optional[float] = None,
+        mcp_servers: Optional[list] = None,
     ):
         """
         Initialize chat agent with configuration.
@@ -60,17 +66,21 @@ class ChatAgent:
             user_id: User ID for authorization and tool access
             model: Override model name (e.g., 'openai/gpt-4', 'anthropic/claude-3-opus')
             temperature: Override temperature (0.0-2.0)
+            mcp_servers: Optional list of MCP server connections
         """
+        
         self.session_id = session_id
         self.user_id = user_id
+        # Default to specified model, then fallback to settings
         self.model = model or settings.OPENAI_DEFAULT_MODEL
         self.temperature = temperature or settings.CHAT_TEMPERATURE
+
 
         # Create OpenAI-compatible client for OpenRouter or OpenAI
         self._client = self._create_client()
 
         # Create agent with MCP tools support
-        self._agent = self._create_agent()
+        self._agent = self._create_agent(mcp_servers=mcp_servers)
 
         logger.info(
             "Chat agent initialized",
@@ -96,55 +106,42 @@ class ChatAgent:
             max_retries=3,
         )
 
-    def _create_agent(self) -> Agent:
-        """Create agent with system instructions, tools, and MCP server integration."""
+    def _create_agent(self, mcp_servers: Optional[list] = None) -> Any:
+        """Create agent with system instructions and MCP servers."""
         if Agent is None:
             raise ImportError("OpenAI Agents SDK not available. Please install with: uv add openai-agents")
 
         # Build optimized system prompt for content creation assistant
         system_prompt = self._build_optimized_system_prompt()
+        
+        # Configure run with streaming
+        try:
+            model_settings = ModelSettings(
+                temperature=self.temperature,
+                max_tokens=settings.CHAT_MAX_TOKENS,
+                truncation_strategy="auto",
+            )
+        except:
+            # Fallback model settings
+            model_settings = None
 
-        # Create the agent with MCP server integration
+        # Create the agent
         agent = Agent(
             name="CreatorVaultAssistant",
             instructions=system_prompt,
             model=self._create_model(),
+             model_settings=model_settings,
+            mcp_servers=mcp_servers or [],
         )
-
-        # Add MCP server integration if available
-        try:
-            # Configure MCP server connection
-            if HostedMCPTool is not None:
-                # Use current request host if possible, otherwise fallback to localhost
-                # For Docker/Production, we might need a more robust way to determine this
-                base_url = f"http://localhost:{settings.PORT}"
-
-                # Connect to hosted MCP server via HTTP endpoint
-                # This connects to the MCP server mounted at /api/v1/mcp in the main application
-                mcp_tool_config = {
-                    "type": "mcp",
-                    "server_label": "creatorvault-mcp",
-                    "server_url": f"{base_url}/api/v1/mcp/",  # Fixed trailing slash and context path
-                    "require_approval": "never",  # Auto-approve MCP tool calls for better UX
-                }
-
-                # Add MCP tools to the agent
-                agent.tools = [
-                    HostedMCPTool(tool_config=mcp_tool_config)
-                ]
-
-                logger.info("MCP server integration configured for chat agent", mcp_url=mcp_tool_config["server_url"])
-
-        except Exception as e:
-            logger.warning("Could not configure MCP server integration", error=str(e))
 
         return agent
 
-    def _create_model(self) -> ChatModel:
+    def _create_model(self) -> Any:
         """Create chat model with configuration."""
         if OpenAIChatCompletionsModel is None:
             raise ImportError("OpenAI Agents SDK not available. Please install with: uv add openai-agents")
 
+        # OpenRouter models often have prefixes like 'mistralai/'.
         return OpenAIChatCompletionsModel(
             model=self.model,
             openai_client=self._client,
@@ -159,12 +156,12 @@ CORE IDENTITY:
 - You have direct access to the user's content idea database through specialized tools
 - Your role is to enhance, organize, and expand the user's content pipeline
 
-MCP TOOLS AVAILABLE:
-- create_idea: Create new content ideas with title, description, tags, stage, and priority
-- get_ideas: Retrieve user's existing ideas with filtering options
+MCP TOOLS AVAILABLE (user authentication is handled automatically):
+- create_idea: Create new content ideas with title, notes, tags, stage, and priority
+- get_idea: Get a single idea by its ID
+- list_ideas: List/search ideas with filtering, sorting, and pagination
 - update_idea: Modify existing idea properties
 - delete_idea: Remove ideas from the system
-- search_ideas: Find ideas by keywords, stage, priority, or tags
 
 CONTENT STRATEGY EXPERTISE:
 - Help users develop comprehensive content calendars
@@ -197,7 +194,7 @@ Your goal is to transform scattered content thoughts into an organized, actionab
         mcp_servers: Optional[list] = None,
     ) -> AsyncGenerator[dict, None]:
         """
-        Run agent with streaming response.
+        Run agent with streaming response using local MCP server integration.
 
         Args:
             message: User message to process
@@ -206,90 +203,50 @@ Your goal is to transform scattered content thoughts into an organized, actionab
         Yields:
             Dict events: token, tool_call, tool_result, completion
         """
-        if Runner is None or RunConfig is None or ModelSettings is None:
+        if Runner is None:
             yield {"event": "error", "data": {"message": "OpenAI Agents SDK not available. Please install with: uv add openai-agents"}}
             yield {"event": "completion", "data": {"finish_reason": "error"}}
             return
 
         try:
-            # Configure run with streaming
-            try:
-                model_settings = ModelSettings(
-                    temperature=self.temperature,
-                    max_tokens=settings.CHAT_MAX_TOKENS,
-                    truncation_strategy="auto",
-                )
-            except:
-                # Fallback model settings
-                model_settings = {}
-
-            config = RunConfig(
-                model=self.model,
-                model_settings=model_settings,
-                tracing_disabled=True,  # Disable for performance
-            )
-
-            # Run agent with streaming
-            result = Runner.run(
+            # Run agent with streaming using run_streamed()
+            result = Runner.run_streamed(
                 self._agent,
-                input=message,
-                run_config=config,
+                input=message
             )
 
             # Process streaming events
-            async for event in self._process_stream(result, mcp_servers):
-                yield event
-
-        except Exception as e:
-            logger.error("Chat agent error", error=str(e), session_id=str(self.session_id))
-            yield {"event": "error", "data": {"message": str(e)}}
-            yield {"event": "completion", "data": {"finish_reason": "error"}}
-
-    async def _process_stream(
-        self,
-        result,
-        mcp_servers: Optional[list],
-    ) -> AsyncGenerator[dict, None]:
-        """
-        Process agent result and emit streaming events.
-
-        Args:
-            result: Runner result
-            mcp_servers: MCP server connections
-
-        Yields:
-            Streaming events
-        """
-        try:
             async for event in result.stream_events():
-                # Handle text delta events (token output)
-                if event.type == "text_delta":
+                # Handle raw response events (text streaming)
+                if event.type == "raw_response_event" and isinstance(event.data, ResponseTextDeltaEvent):
                     yield {
                         "event": "token",
-                        "data": {"token": event.delta.text if hasattr(event.delta, 'text') else str(event.delta)}
+                        "data": {"token": event.data.delta}
                     }
-
-                # Handle tool call events
-                elif event.type == "tool_call_created":
-                    tool_call = event.raw_event
-                    if hasattr(tool_call, 'tool_name'):
+                # Handle run item events (tool calls, outputs, messages)
+                elif event.type == "run_item_stream_event":
+                    if event.item.type == "tool_call_item":
                         yield {
                             "event": "tool_call",
                             "data": {
-                                "tool_name": getattr(tool_call, 'tool_name', str(tool_call)),
-                                "arguments": getattr(tool_call, 'arguments', '{}')
+                                "tool_name": getattr(event.item, 'name', 'unknown'),
+                                "arguments": getattr(event.item, 'arguments', '{}')
                             }
                         }
-
-                # Handle tool result events
-                elif event.type == "tool_call_completed":
-                    yield {
-                        "event": "tool_result",
-                        "data": {
-                            "tool_name": event.tool_name,
-                            "result": event.result
+                    elif event.item.type == "tool_call_output_item":
+                        yield {
+                            "event": "tool_result",
+                            "data": {
+                                "output": event.item.output
+                            }
                         }
-                    }
+                    elif event.item.type == "message_output_item":
+                        # Final message output
+                        text = ItemHelpers.text_message_output(event.item) if ItemHelpers else str(event.item)
+                        yield {
+                            "event": "message",
+                            "data": {"content": text}
+                        }
 
             # Emit completion event
             yield {
@@ -298,8 +255,9 @@ Your goal is to transform scattered content thoughts into an organized, actionab
             }
 
         except Exception as e:
-            logger.error("Stream processing error", error=str(e))
+            logger.error("Chat agent error", error=str(e), session_id=str(self.session_id))
             yield {"event": "error", "data": {"message": str(e)}}
+            yield {"event": "completion", "data": {"finish_reason": "error"}}
 
     async def close(self) -> None:
         """Close the agent and cleanup resources."""
@@ -330,6 +288,7 @@ class ChatAgentFactory:
         user_id: Optional[str] = None,
         model: Optional[str] = None,
         temperature: Optional[float] = None,
+        mcp_servers: Optional[list] = None,
     ) -> ChatAgent:
         """
         Create a new chat agent instance.
@@ -339,6 +298,7 @@ class ChatAgentFactory:
             user_id: User ID for authorization
             model: Override model name
             temperature: Override temperature
+            mcp_servers: Optional list of MCP server connections
 
         Returns:
             Configured ChatAgent instance
@@ -348,6 +308,7 @@ class ChatAgentFactory:
             user_id=user_id,
             model=model,
             temperature=temperature,
+            mcp_servers=mcp_servers,
         )
 
 

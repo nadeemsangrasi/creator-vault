@@ -1,7 +1,7 @@
 """Streaming chat endpoint with Server-Sent Events for real-time responses."""
 from uuid import UUID
 from typing import AsyncGenerator
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -32,6 +32,7 @@ async def event_generator(
     user_id: str,
     request: ChatStreamRequest,
     chat_service: ChatService,
+    auth_headers: dict = {},
 ) -> AsyncGenerator[str, None]:
     """
     Generate SSE events for streaming chat response.
@@ -72,27 +73,40 @@ async def event_generator(
         # Emit message created event
         yield f"event: message_created\ndata: {user_message.model_dump_json()}\n\n"
 
-        # Create agent
-        agent = agent_factory.create_agent(
-            session_id=session_id,
-            user_id=user_id,
-            model=request.model,
-            temperature=request.temperature,
-        )
+        from src.agents.chat_agent import MCPServerStreamableHttp, MCPServerStreamableHttpParams
 
-        # Run agent and stream events
-        async for event in agent.run(request.message):
-            # Format as SSE
-            yield f"event: {event['event']}\ndata: {event['data']}\n\n"
+        # Configure MCP server URL - connect to our local FastMCP server via HTTP
+        # FastMCP with stateless_http=True exposes endpoint at /mcp/mcp
+        MCP_SERVER_URL = f"http://localhost:{settings.PORT}/mcp/mcp"
 
-            # Track tool invocations
-            if event["event"] == "tool_call":
-                await chat_service.track_tool_invocation(
-                    session_id=session_id,
-                    tool_name=event["data"].get("tool_name", ""),
-                    input_params=event["data"].get("arguments", {}),
-                    message_id=user_message.id,
-                )
+        # Connect to our local MCP server via HTTP for tool support
+        mcp_params = MCPServerStreamableHttpParams(url=MCP_SERVER_URL, headers=auth_headers)
+        async with MCPServerStreamableHttp(
+            params=mcp_params,
+            name="creatorvault-mcp",
+        ) as server:
+            # Create agent with the connected MCP server
+            agent = agent_factory.create_agent(
+                session_id=session_id,
+                user_id=user_id,
+                model=request.model,
+                temperature=request.temperature,
+                mcp_servers=[server],
+            )
+
+            # Run agent and stream events
+            async for event in agent.run(request.message):
+                # Format as SSE
+                yield f"event: {event['event']}\ndata: {event['data']}\n\n"
+
+                # Track tool invocations
+                if event["event"] == "tool_call":
+                    await chat_service.track_tool_invocation(
+                        session_id=session_id,
+                        tool_name=event["data"].get("tool_name", ""),
+                        input_params=event["data"].get("arguments", {}),
+                        message_id=user_message.id,
+                    )
 
     except Exception as e:
         logger.error("Stream error", error=str(e), user_id=user_id)
@@ -104,6 +118,7 @@ async def stream_chat(
     request: ChatStreamRequest,
     current_user: str = Depends(get_current_user),
     db: AsyncSession = Depends(get_session),
+    fastapi_request: Request = None,  # Get the FastAPI request to access headers
 ):
     """
     Stream chat response from AI agent using Server-Sent Events.
@@ -137,10 +152,17 @@ async def stream_chat(
             detail=f"Message exceeds maximum size of {settings.MAX_MESSAGE_CONTENT_SIZE} bytes"
         )
 
+    # Extract authorization header to pass to MCP server for authentication
+    auth_headers = {}
+    if fastapi_request:
+        auth_header = fastapi_request.headers.get("authorization") or fastapi_request.headers.get("Authorization")
+        if auth_header and auth_header.startswith("Bearer "):
+            auth_headers["Authorization"] = auth_header
+
     chat_service = get_chat_service(db)
 
     return StreamingResponse(
-        event_generator(current_user, request, chat_service),
+        event_generator(current_user, request, chat_service, auth_headers),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

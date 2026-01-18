@@ -16,10 +16,15 @@ def add_correlation_id(logger: logging.Logger, method_name: str, event_dict: Eve
 def configure_logging(log_level: str = "INFO") -> None:
     """Configure structured logging with JSON output."""
 
+    # Detect if we should use stderr (e.g. for MCP stdio transport compatibility)
+    import os
+    use_stderr = os.getenv("LOG_TO_STDERR", "false").lower() == "true" or "--transport stdio" in " ".join(sys.argv)
+    log_stream = sys.stderr if use_stderr else sys.stdout
+
     # Configure standard library logging
     logging.basicConfig(
         format="%(message)s",
-        stream=sys.stdout,
+        stream=log_stream,
         level=getattr(logging, log_level.upper())
     )
 
