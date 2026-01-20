@@ -1,4 +1,5 @@
 """Application configuration using Pydantic Settings."""
+import os
 from functools import lru_cache
 from typing import Optional
 from pydantic import Field, field_validator
@@ -106,6 +107,40 @@ class Settings(BaseSettings):
     MAX_MESSAGE_CONTENT_SIZE: int = Field(
         default=32768,
         description="Maximum message content size in bytes (32KB)"
+    )
+
+    # Token Management Configuration
+    QWEN_TOKEN_DATABASE_URL: str = Field(
+        default=f"sqlite:///{os.getcwd()}/qwen_tokens.db",
+        description="SQLite database URL for token storage"
+    )
+    QWEN_TOKEN_REFRESH_INTERVAL_MINUTES: int = Field(
+        default=30,
+        description="Interval in minutes for token refresh checks"
+    )
+    QWEN_TOKEN_EXPIRY_THRESHOLD_HOURS: int = Field(
+        default=1,
+        description="Refresh token if it expires within this many hours"
+    )
+    QWEN_TOKEN_REFRESH_TIMEOUT_SECONDS: int = Field(
+        default=5,
+        description="Maximum time to wait for token refresh in seconds"
+    )
+    QWEN_CLIENT_ID: Optional[str] = Field(
+        default=None,
+        description="Qwen API Client ID"
+    )
+    QWEN_TOKEN_URL: str = Field(
+        default="https://chat.qwen.ai/api/v1/oauth2/token",
+        description="Qwen token refresh endpoint URL"
+    )
+    QWEN_API_BASE_URL: str = Field(
+        default="https://portal.qwen.ai/v1",
+        description="Qwen API base URL"
+    )
+    QWEN_MAX_CONCURRENT_AGENTS: int = Field(
+        default=100,
+        description="Maximum number of concurrent agent invocations"
     )
 
     model_config = SettingsConfigDict(
