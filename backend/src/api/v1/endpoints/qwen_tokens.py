@@ -1,5 +1,6 @@
 """API endpoints for Qwen token management."""
 from typing import Optional
+from pathlib import Path
 from fastapi import APIRouter, HTTPException, Depends
 from sqlmodel import select
 import structlog
@@ -7,7 +8,11 @@ import time
 import datetime
 
 from src.core.logging import get_logger
+from src.core.config import get_settings
 from src.services.qwen_token_manager import get_token_manager, QwenTokenManager
+from src.api.deps import CurrentUser
+
+settings = get_settings()
 
 logger = get_logger(__name__)
 router = APIRouter(prefix="/qwen-tokens", tags=["qwen-tokens"])
@@ -109,3 +114,61 @@ async def token_health_check():
             "message": f"Token manager error: {str(e)}",
             "component": "qwen-token-manager"
         }
+
+
+@router.delete("/tokens")
+async def delete_all_tokens(current_user: CurrentUser):
+    """Protected endpoint to delete all tokens from the database and restart scheduler."""
+    # Check if the requesting user has the allowed user ID
+    allowed_user_id = "VlMwpsyJKKL7lARxkaJxoawQlG1903ko"
+    if current_user != allowed_user_id:
+        logger.warning(f"Unauthorized access attempt to delete all tokens",
+                      user_id=current_user,
+                      allowed_user_id=allowed_user_id)
+        raise HTTPException(
+            status_code=403,
+            detail="Access forbidden: Only specific user can delete all tokens"
+        )
+
+    try:
+        from src.services.qwen_token_manager import get_global_token_manager_instance, restart_token_manager, QwenToken
+        from sqlmodel import create_engine, Session, delete
+
+        # Get current token manager instance
+        current_token_manager = get_global_token_manager_instance()
+
+        # Stop the current scheduler if it exists
+        if current_token_manager and current_token_manager.scheduler.running:
+            current_token_manager.scheduler.shutdown()
+            logger.info("Stopped existing scheduler")
+
+        # Connect to the database and delete all tokens
+        # Use the same database path as the current instance or default
+        db_path = current_token_manager.db_path if current_token_manager else f"{Path(settings.DATABASE_URL.replace('postgresql+asyncpg://', 'sqlite:///')).parent}/qwen_tokens.db"
+
+        engine = create_engine(f"sqlite:///{db_path}")
+
+        # First count existing tokens
+        with Session(engine) as session:
+            count_stmt = select(QwenToken)
+            old_count = len(session.exec(count_stmt).all())
+
+        # Then delete all tokens
+        with Session(engine) as session:
+            stmt = delete(QwenToken)
+            result = session.exec(stmt)
+            session.commit()
+
+        # Restart the token manager with fresh scheduler
+        await restart_token_manager()
+
+        logger.info(f"All tokens deleted from database. Count: {old_count}")
+
+        return {
+            "status": "success",
+            "message": f"All tokens deleted successfully. Deleted {old_count} tokens.",
+            "action": "Scheduler restarted"
+        }
+    except Exception as e:
+        logger.error(f"Error deleting all tokens: {e}")
+        raise HTTPException(status_code=500, detail=f"Error deleting tokens: {str(e)}")

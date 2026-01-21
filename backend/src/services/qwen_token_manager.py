@@ -172,7 +172,7 @@ class QwenTokenManager:
             return None
 
         data = resp.json()
-
+        
         # Calculate absolute expiry date
         now_ms = int(time.time() * 1000)
         expires_in = data.get("expires_in", 21600)  # Default to 6 hours if not provided
@@ -188,9 +188,15 @@ class QwenTokenManager:
 
     async def refresh_token(self, refresh_token: Optional[str] = None) -> Optional[Dict[str, Any]]:
         """Asynchronously refresh the token using thread pool executor."""
-        # Use provided refresh token or get from settings
+        # Use provided refresh token, or load from database, or get from settings as fallback
         if not refresh_token:
-            refresh_token = settings.QWEN_REFRESH_TOKEN
+            # First try to get the refresh token from the database (latest stored token)
+            token_data = self._load_token_from_db()
+            if token_data:
+                refresh_token = token_data["refresh_token"]
+            else:
+                # If no token in database, use the one from settings
+                refresh_token = settings.QWEN_REFRESH_TOKEN
 
         if not refresh_token:
             logger.error("No refresh token available for refresh operation")
@@ -216,11 +222,12 @@ class QwenTokenManager:
 
         if not token_data:
             logger.info("No token found in database. Attempting to refresh...")
-            refresh_token = os.getenv("QWEN_REFRESH_TOKEN")
-            return await self.refresh_token(refresh_token)
+            # Pass None to let refresh_token method handle getting the refresh token from settings
+            return await self.refresh_token(None)
 
         if self._is_expiring_soon(token_data):
             logger.info("Token expiring soon. Refreshing...")
+            # Don't pass any refresh token, let the refresh_token method get it from the database
             return await self.refresh_token()
         else:
             logger.info(f"Token still valid. Expires at {datetime.fromtimestamp(token_data['expiry_date'] / 1000)}")
@@ -228,9 +235,32 @@ class QwenTokenManager:
 
     def _schedule_refresh_task(self):
         """Schedule the token refresh task."""
+        # Since APscheduler runs in threads, we need to handle async tasks properly
+        import asyncio
+        from concurrent.futures import ThreadPoolExecutor
+
+        # Store the refresh function to be called by scheduler
+        def run_scheduled_refresh():
+            """Wrapper to run the async refresh in a new event loop."""
+            def async_refresh():
+                loop = asyncio.new_event_loop()
+                try:
+                    # Set the event loop for this thread
+                    asyncio.set_event_loop(loop)
+                    # Run the async function
+                    loop.run_until_complete(self._scheduled_refresh())
+                finally:
+                    loop.close()
+
+            # Run in a thread to avoid blocking the scheduler
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                future = executor.submit(async_refresh)
+                # Wait for completion
+                future.result()
+
         # Schedule the refresh job
         self.scheduler.add_job(
-            func=lambda: asyncio.create_task(self._scheduled_refresh()),
+            func=run_scheduled_refresh,
             trigger=IntervalTrigger(minutes=self.check_interval_min),
             id='qwen_token_refresh',
             name='Qwen Token Auto-Refresh',
@@ -309,6 +339,29 @@ async def shutdown_token_manager():
     global _token_manager
 
     if _token_manager:
-        await _token_manager.stop_scheduler()
+        _token_manager.stop_scheduler()
         _token_manager.executor.shutdown(wait=True)
         _token_manager = None
+
+
+def get_global_token_manager_instance():
+    """Get the global token manager instance without async initialization."""
+    global _token_manager
+    return _token_manager
+
+
+async def restart_token_manager():
+    """Restart the token manager with fresh scheduler."""
+    global _token_manager
+
+    # Shutdown existing manager
+    if _token_manager:
+        _token_manager.stop_scheduler()
+        _token_manager.executor.shutdown(wait=True)
+
+    # Create new instance
+    _token_manager = QwenTokenManager()
+    await _token_manager.initialize_token()
+    _token_manager.start_scheduler()
+
+    return _token_manager
