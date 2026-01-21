@@ -84,6 +84,7 @@ async def event_generator(
         async with MCPServerStreamableHttp(
             params=mcp_params,
             name="creatorvault-mcp",
+            client_session_timeout_seconds = 30.0
         ) as server:
             # Create agent with the connected MCP server
             agent = agent_factory.create_agent(
