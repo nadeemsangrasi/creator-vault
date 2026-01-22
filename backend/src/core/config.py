@@ -68,26 +68,14 @@ class Settings(BaseSettings):
         description="OpenAI API timeout in seconds"
     )
 
-    # Qwen API Configuration
-    QWEN_CLIENT_ID: str = Field(
-        default="f0304373b74a44d2b584a3fb70ca9e56",
-        description="Qwen API client ID for OAuth2 authentication"
-    )
-    QWEN_REFRESH_TOKEN: str = Field(
+    # OpenRouter Configuration (for flexible model selection)
+    OPENROUTER_API_KEY: str = Field(
         default="",
-        description="Qwen API refresh token (required for token management)"
+        description="OpenRouter API key for flexible model selection"
     )
-    QWEN_TOKEN_URL: str = Field(
-        default="https://chat.qwen.ai/api/v1/oauth2/token",
-        description="Qwen API token endpoint URL"
-    )
-    QWEN_CHECK_INTERVAL_MIN: int = Field(
-        default=30,
-        description="Interval in minutes for checking token expiry and refreshing"
-    )
-    QWEN_REFRESH_THRESHOLD_MS: int = Field(
-        default=3600000,  # 1 hour in milliseconds
-        description="Refresh token if expiry is within this many milliseconds"
+    OPENROUTER_BASE_URL: str = Field(
+        default="https://openrouter.ai/api/v1",
+        description="OpenRouter base URL"
     )
 
     # MCP Server Configuration

@@ -18,9 +18,6 @@ logger = get_logger(__name__)
 # Import MCP server (FastMCP with stateless_http=True)
 from src.agents.mcp_server import mcp
 
-# Import token manager for Qwen API
-from src.services.qwen_token_manager import get_token_manager, shutdown_token_manager
-
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -29,25 +26,12 @@ async def lifespan(app: FastAPI):
     logger.info("Starting CreatorVault Backend API", version="0.1.0")
     logger.info("MCP server available at: http://localhost:8000/mcp/mcp")
 
-    # Initialize token manager for Qwen API
-    try:
-        token_manager = await get_token_manager()
-        logger.info("Qwen token manager initialized")
-    except Exception as e:
-        logger.error(f"Failed to initialize Qwen token manager: {e}")
-        # Continue startup even if token manager fails to initialize
-
     # Run MCP session manager during app lifecycle
     async with mcp.session_manager.run():
         yield
 
     # Shutdown
     logger.info("Shutting down CreatorVault Backend API")
-    try:
-        await shutdown_token_manager()
-        logger.info("Qwen token manager shut down")
-    except Exception as e:
-        logger.error(f"Error shutting down Qwen token manager: {e}")
     await close_db_connection()
 
 
