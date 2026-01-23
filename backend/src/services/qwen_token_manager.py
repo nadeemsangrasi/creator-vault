@@ -15,7 +15,7 @@ from sqlmodel import SQLModel, Field, create_engine, Session, select
 from sqlalchemy.exc import IntegrityError
 import threading
 from concurrent.futures import ThreadPoolExecutor
-
+import random
 from src.core.config import get_settings
 from src.core.logging import get_logger
 
@@ -152,6 +152,18 @@ class QwenTokenManager:
         return (token_data["expiry_date"] - now_ms) <= self.refresh_threshold_ms
 
     def _refresh_token_sync(self, refresh_token: str) -> Optional[Dict[str, Any]]:
+        PROXY_LIST = [
+            "http://ofmapnee:5rxsivmoxxl7@142.111.48.253:7030",
+            "http://ofmapnee:5rxsivmoxxl7@23.95.150.145:6114",
+            "http://ofmapnee:5rxsivmoxxl7@198.23.239.134:6540",
+            "http://ofmapnee:5rxsivmoxxl7@107.172.163.27:6543",
+            "http://ofmapnee:5rxsivmoxxl7@198.105.121.200:6462",
+            "http://ofmapnee:5rxsivmoxxl7@64.137.96.74:6641",
+            "http://ofmapnee:5rxsivmoxxl7@84.247.60.125:6095",
+            "http://ofmapnee:5rxsivmoxxl7@216.10.27.159:6837",
+            "http://ofmapnee:5rxsivmoxxl7@23.26.71.145:5628",
+            "http://ofmapnee:5rxsivmoxxl7@23.27.208.120:5830",
+        ]
         """Synchronous token refresh operation."""
         if not refresh_token:
             logger.error("No refresh token provided for refresh operation")
@@ -168,9 +180,17 @@ class QwenTokenManager:
             "Accept": "application/json, text/plain, */*",
             "Accept-Language": "en-US,en;q=0.9"
         }
+        
+        proxy_url = random.choice(PROXY_LIST)
+
+        proxies = {
+            "http": proxy_url,
+            "https": proxy_url,  # most free proxies work for both
+
+        }
 
         try:
-            resp = requests.post(self.token_url, data=payload, headers=headers, timeout=15)
+            resp = requests.post(self.token_url, data=payload, headers=headers, proxies=proxies, timeout=15)
             resp.raise_for_status()
         except requests.RequestException as e:
             logger.error(f"Token refresh failed: {e}")
