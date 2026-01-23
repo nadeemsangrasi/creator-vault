@@ -93,6 +93,14 @@ class Settings(BaseSettings):
         default="",
         description="Comma-separated list of proxy URLs for Qwen API requests (format: protocol://user:pass@host:port)"
     )
+    QWEN_BASE_URL: str = Field(
+        default="https://portal.qwen.ai/v1",
+        description="Base URL for Qwen API requests"
+    )
+    QWEN_MODEL: str = Field(
+        default="qwen3-coder-plus",
+        description="Model name to use for Qwen API requests"
+    )
 
     # MCP Server Configuration
     MCP_SERVER_HOST: str = Field(

@@ -75,8 +75,8 @@ class ChatAgent:
         self.session_id = session_id
         self.user_id = user_id
 
-        # Default to specified model, then fallback to Qwen
-        self.model = "qwen3-coder-plus"
+        # Default to specified model, then fallback to Qwen from settings
+        self.model = model or settings.QWEN_MODEL
         self.temperature = temperature or settings.CHAT_TEMPERATURE
 
         # Track token validity
@@ -121,7 +121,7 @@ class ChatAgent:
                 # Create new client with fresh Qwen token
                 self._client = AsyncOpenAI(
                     api_key=token_data["access_token"],
-                    base_url="https://portal.qwen.ai/v1",
+                    base_url=settings.QWEN_BASE_URL,
                     timeout=settings.OPENAI_API_TIMEOUT,
                     max_retries=3,
                 )
