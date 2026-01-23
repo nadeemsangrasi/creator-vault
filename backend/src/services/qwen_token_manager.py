@@ -152,23 +152,18 @@ class QwenTokenManager:
         return (token_data["expiry_date"] - now_ms) <= self.refresh_threshold_ms
 
     def _refresh_token_sync(self, refresh_token: str) -> Optional[Dict[str, Any]]:
-        PROXY_LIST = [
-            "http://ofmapnee:5rxsivmoxxl7@142.111.48.253:7030",
-            "http://ofmapnee:5rxsivmoxxl7@23.95.150.145:6114",
-            "http://ofmapnee:5rxsivmoxxl7@198.23.239.134:6540",
-            "http://ofmapnee:5rxsivmoxxl7@107.172.163.27:6543",
-            "http://ofmapnee:5rxsivmoxxl7@198.105.121.200:6462",
-            "http://ofmapnee:5rxsivmoxxl7@64.137.96.74:6641",
-            "http://ofmapnee:5rxsivmoxxl7@84.247.60.125:6095",
-            "http://ofmapnee:5rxsivmoxxl7@216.10.27.159:6837",
-            "http://ofmapnee:5rxsivmoxxl7@23.26.71.145:5628",
-            "http://ofmapnee:5rxsivmoxxl7@23.27.208.120:5830",
-        ]
         """Synchronous token refresh operation."""
         if not refresh_token:
             logger.error("No refresh token provided for refresh operation")
             return None
 
+        # Parse proxy list from settings
+        proxy_list_str = settings.QWEN_PROXY_LIST
+        if proxy_list_str:
+            PROXY_LIST = [proxy.strip() for proxy in proxy_list_str.split(',') if proxy.strip()]
+        else:
+            PROXY_LIST = []
+            
         payload = {
             "grant_type": "refresh_token",
             "refresh_token": refresh_token,

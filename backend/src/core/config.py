@@ -89,6 +89,10 @@ class Settings(BaseSettings):
         default=3600000,  # 1 hour in milliseconds
         description="Refresh token if expiry is within this many milliseconds"
     )
+    QWEN_PROXY_LIST: str = Field(
+        default="",
+        description="Comma-separated list of proxy URLs for Qwen API requests (format: protocol://user:pass@host:port)"
+    )
 
     # MCP Server Configuration
     MCP_SERVER_HOST: str = Field(
@@ -142,6 +146,23 @@ class Settings(BaseSettings):
         if v_upper not in allowed_levels:
             raise ValueError(f"LOG_LEVEL must be one of {allowed_levels}")
         return v_upper
+
+    @field_validator("QWEN_PROXY_LIST")
+    @classmethod
+    def validate_proxy_list(cls, v: str) -> str:
+        """Validate proxy list format."""
+        if not v:
+            return v
+
+        proxies = [proxy.strip() for proxy in v.split(',') if proxy.strip()]
+        for proxy in proxies:
+            # Basic validation that proxy looks like a URL with credentials
+            if not proxy.startswith(('http://', 'https://')):
+                raise ValueError(f"Proxy URL must start with http:// or https://: {proxy}")
+            if '@' not in proxy:
+                raise ValueError(f"Proxy URL must contain credentials in format protocol://user:pass@host:port: {proxy}")
+
+        return v
 
 
 @lru_cache
