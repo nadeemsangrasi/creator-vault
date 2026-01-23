@@ -162,7 +162,12 @@ class QwenTokenManager:
             "refresh_token": refresh_token,
             "client_id": self.client_id,
         }
-        headers = {"Content-Type": "application/x-www-form-urlencoded"}
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " 
+            "(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
+            "Accept": "application/json, text/plain, */*",
+            "Accept-Language": "en-US,en;q=0.9"
+        }
 
         try:
             resp = requests.post(self.token_url, data=payload, headers=headers, timeout=15)
