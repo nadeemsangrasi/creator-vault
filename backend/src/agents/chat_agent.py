@@ -4,6 +4,7 @@ from uuid import UUID
 from typing import AsyncGenerator, Optional, Any
 import json
 import asyncio
+import time
 
 from openai import AsyncOpenAI
 try:
@@ -34,6 +35,7 @@ except ImportError as e:
 
 from src.core.config import get_settings
 from src.core.logging import get_logger
+from src.services.qwen_token_manager import get_token_manager
 
 logger = get_logger(__name__)
 settings = get_settings()
@@ -44,10 +46,11 @@ class ChatAgent:
     Chat agent using OpenAI Agents SDK for streaming conversations.
 
     Supports:
-    - OpenAI and OpenRouter API providers
+    - Qwen API with automatic token refresh
     - MCP tool integration for idea management
     - Streaming responses via Server-Sent Events
     - Session-based conversation context
+    - Automatic token refresh before expiry
     """
 
     def __init__(
@@ -64,57 +67,84 @@ class ChatAgent:
         Args:
             session_id: Chat session ID for context
             user_id: User ID for authorization and tool access
-            model: Override model name (e.g., 'openai/gpt-4', 'anthropic/claude-3-opus')
+            model: Override model name (e.g., 'qwen3-coder-plus', 'qwen3-math')
             temperature: Override temperature (0.0-2.0)
             mcp_servers: Optional list of MCP server connections
         """
-        
+
         self.session_id = session_id
         self.user_id = user_id
-        # Default to specified model, then fallback to settings
-        self.model = 'qwen3-coder-plus'
+
+        # Default to specified model, then fallback to Qwen from settings
+        self.model = model or settings.QWEN_MODEL
         self.temperature = temperature or settings.CHAT_TEMPERATURE
 
+        # Track token validity
+        self._last_token_check: float = 0
+        # Use the refresh threshold from settings (convert from milliseconds to seconds for internal use)
+        self.token_refresh_threshold = settings.QWEN_REFRESH_THRESHOLD_MS // 1000  # Refresh if token expires within this many seconds
 
-        # Create OpenAI-compatible client for OpenRouter or OpenAI
-        self._client = self._create_client()
+        # Initialize client as None - it will be created when needed
+        self._client = None
 
-        # Create agent with MCP tools support
-        self._agent = self._create_agent(mcp_servers=mcp_servers)
+        # Store mcp_servers for later use
+        self.mcp_servers = mcp_servers
+
+        # Initialize agent as None - it will be created when needed
+        self._agent = None
 
         logger.info(
-            "Chat agent initialized",
+            "Qwen chat agent initialized",
             session_id=str(session_id) if session_id else None,
             user_id=user_id,
             model=self.model,
         )
 
-    def _create_client(self) -> AsyncOpenAI:
-        """Create OpenAI-compatible client for API calls."""
-        # Determine base URL and API key
-        if settings.OPENROUTER_API_KEY:
-            base_url = settings.OPENROUTER_BASE_URL
-            api_key = settings.OPENROUTER_API_KEY
-        else:
-            base_url = None  # Use OpenAI default
-            api_key = settings.OPENAI_API_KEY
+    async def _get_valid_client(self) -> AsyncOpenAI:
+        """Get a client with valid token, refreshing if necessary."""
+        current_time = time.time()
 
-        return AsyncOpenAI(
-            base_url='https://portal.qwen.ai/v1',
-            api_key='v6-gpM8sG-ujFc5KsSqw59CB0MBGkml_70B9RBTSLRmh68xAUHDRpo9lWikTu4b_KF9w9zDK9yPGBS0Iq0WPlg',
-            timeout=settings.OPENAI_API_TIMEOUT,
-            max_retries=3,
-        )
+        # Check if we need to refresh the client (every 10 minutes or if token might be expired)
+        if (self._client is None or current_time - self._last_token_check > 600):  # 10 minutes
 
-    def _create_agent(self, mcp_servers: Optional[list] = None) -> Any:
+            token_manager = await get_token_manager()
+            token_data = await token_manager.ensure_valid_token()
+
+            if not token_data or not token_data.get("access_token"):
+                raise ValueError("Unable to obtain valid Qwen access token")
+
+            # Check if token expires soon (within refresh threshold)
+            now_ms = int(current_time * 1000)
+            token_expires_soon = (token_data["expiry_date"] - now_ms) <= (self.token_refresh_threshold * 1000)
+
+            if token_expires_soon or self._client is None:
+                # Create new client with fresh Qwen token
+                self._client = AsyncOpenAI(
+                    api_key=token_data["access_token"],
+                    base_url=settings.QWEN_BASE_URL,
+                    timeout=settings.OPENAI_API_TIMEOUT,
+                    max_retries=3,
+                )
+
+                logger.info("Created new OpenAI client with fresh Qwen token")
+
+            self._last_token_check = current_time
+
+        return self._client
+
+
+    async def _create_agent(self, mcp_servers: Optional[list] = None) -> Any:
         """Create agent with system instructions and MCP servers."""
         if Agent is None:
             raise ImportError("OpenAI Agents SDK not available. Please install with: uv add openai-agents")
 
+        # Get a valid client (this handles token refresh if needed)
+        client = await self._get_valid_client()
+
         # Build optimized system prompt for content creation assistant
         system_prompt = self._build_optimized_system_prompt()
-        
-        # Configure run with streaming
+
+        # Configure run witth streaming
         try:
             model_settings = ModelSettings(
                 temperature=self.temperature,
@@ -127,24 +157,23 @@ class ChatAgent:
 
         # Create the agent
         agent = Agent(
-            name="CreatorVaultAssistant",
+            name="QwenCreatorVaultAssistant",
             instructions=system_prompt,
-            model=self._create_model(),
+            model=self._create_model(client),  # Pass the validated client
              model_settings=model_settings,
             mcp_servers=mcp_servers or [],
         )
 
         return agent
 
-    def _create_model(self) -> Any:
+    def _create_model(self, client: AsyncOpenAI) -> Any:
         """Create chat model with configuration."""
         if OpenAIChatCompletionsModel is None:
             raise ImportError("OpenAI Agents SDK not available. Please install with: uv add openai-agents")
 
-        # OpenRouter models often have prefixes like 'mistralai/'.
         return OpenAIChatCompletionsModel(
             model=self.model,
-            openai_client=self._client,
+            openai_client=client,  # Use the passed client which has valid tokens
         )
 
     def _build_optimized_system_prompt(self) -> str:
@@ -209,73 +238,53 @@ Your goal is to transform scattered content thoughts into an organized, actionab
             return
 
         try:
+            # Ensure we have a valid agent with fresh tokens before running
+            # This recreates the agent to ensure it has the latest valid client
+            self._agent = await self._create_agent(mcp_servers=mcp_servers or self.mcp_servers)
+
             # Run agent with streaming using run_streamed()
             result = Runner.run_streamed(
                 self._agent,
                 input=message
             )
 
-            # Process streaming events
+            # Process streaming events - check attributes safely
             async for event in result.stream_events():
                 # Handle raw response events (text streaming)
-                if event.type == "raw_response_event" and isinstance(event.data, ResponseTextDeltaEvent):
-                    yield {
-                        "event": "token",
-                        "data": {"token": event.data.delta}
-                    }
+                if hasattr(event, 'type') and event.type == "raw_response_event":
+                    if hasattr(event, 'data') and hasattr(event.data, 'delta'):
+                        yield {
+                            "event": "token",
+                            "data": {"token": event.data.delta}
+                        }
                 # Handle run item events (tool calls, outputs, messages)
-                elif event.type == "run_item_stream_event":
-                    if event.item.type == "tool_call_item":
-                        # Extract tool name from the raw_item attribute
-                        item = event.item
-                        tool_name = "unknown tool"
-
-                        # The tool name is in item.raw_item.name
-                        if hasattr(item, 'raw_item') and item.raw_item:
-                            raw_item = item.raw_item
-                            # Extract name from raw_item
-                            tool_name = getattr(raw_item, 'name', None)
-
-                            # If it's an MCP tool, also check for server_label
-                            if hasattr(raw_item, 'server_label'):
-                                server_label = getattr(raw_item, 'server_label', None)
-                                if server_label and tool_name:
-                                    tool_name = f"{server_label}.{tool_name}"
-
-                        # Fallback to other possible locations
-                        if not tool_name or tool_name == "unknown tool":
-                            tool_name = (
-                                getattr(item, 'name', None) or
-                                getattr(item, 'tool_name', None) or
-                                'unknown tool'
-                            )
-
-                        # Extract arguments from raw_item
-                        arguments = '{}'
-                        if hasattr(item, 'raw_item') and item.raw_item:
-                            arguments = getattr(item.raw_item, 'arguments', '{}')
-
-                        yield {
-                            "event": "tool_call",
-                            "data": {
-                                "tool_name": tool_name,
-                                "arguments": arguments
+                elif hasattr(event, 'type') and event.type == "run_item_stream_event":
+                    if hasattr(event, 'item') and hasattr(event.item, 'type'):
+                        if event.item.type == "tool_call_item":
+                            yield {
+                                "event": "tool_call",
+                                "data": {
+                                    "tool_name": getattr(event.item, 'name', 'unknown'),
+                                    "arguments": getattr(event.item, 'arguments', '{}')
+                                }
                             }
-                        }
-                    elif event.item.type == "tool_call_output_item":
-                        yield {
-                            "event": "tool_result",
-                            "data": {
-                                "output": event.item.output
+                        elif event.item.type == "tool_call_output_item":
+                            yield {
+                                "event": "tool_result",
+                                "data": {
+                                    "output": getattr(event.item, 'output', '')
+                                }
                             }
-                        }
-                    elif event.item.type == "message_output_item":
-                        # Final message output
-                        text = ItemHelpers.text_message_output(event.item) if ItemHelpers else str(event.item)
-                        yield {
-                            "event": "message",
-                            "data": {"content": text}
-                        }
+                        elif event.item.type == "message_output_item":
+                            # Final message output
+                            try:
+                                text = ItemHelpers.text_message_output(event.item) if ItemHelpers else str(getattr(event.item, 'content', ''))
+                            except:
+                                text = str(event.item)
+                            yield {
+                                "event": "message",
+                                "data": {"content": text}
+                            }
 
             # Emit completion event
             yield {

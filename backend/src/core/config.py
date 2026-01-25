@@ -1,5 +1,4 @@
 """Application configuration using Pydantic Settings."""
-import os
 from functools import lru_cache
 from typing import Optional
 from pydantic import Field, field_validator
@@ -69,14 +68,38 @@ class Settings(BaseSettings):
         description="OpenAI API timeout in seconds"
     )
 
-    # OpenRouter Configuration (for flexible model selection)
-    OPENROUTER_API_KEY: str = Field(
-        default="",
-        description="OpenRouter API key for flexible model selection"
+    # Qwen API Configuration
+    QWEN_CLIENT_ID: str = Field(
+        default="f0304373b74a44d2b584a3fb70ca9e56",
+        description="Qwen API client ID for OAuth2 authentication"
     )
-    OPENROUTER_BASE_URL: str = Field(
-        default="https://openrouter.ai/api/v1",
-        description="OpenRouter base URL"
+    QWEN_REFRESH_TOKEN: str = Field(
+        default="",
+        description="Qwen API refresh token (required for token management)"
+    )
+    QWEN_TOKEN_URL: str = Field(
+        default="https://chat.qwen.ai/api/v1/oauth2/token",
+        description="Qwen API token endpoint URL"
+    )
+    QWEN_CHECK_INTERVAL_MIN: int = Field(
+        default=30,
+        description="Interval in minutes for checking token expiry and refreshing"
+    )
+    QWEN_REFRESH_THRESHOLD_MS: int = Field(
+        default=3600000,  # 1 hour in milliseconds
+        description="Refresh token if expiry is within this many milliseconds"
+    )
+    QWEN_PROXY_LIST: str = Field(
+        default="",
+        description="Comma-separated list of proxy URLs for Qwen API requests (format: protocol://user:pass@host:port)"
+    )
+    QWEN_BASE_URL: str = Field(
+        default="https://portal.qwen.ai/v1",
+        description="Base URL for Qwen API requests"
+    )
+    QWEN_MODEL: str = Field(
+        default="qwen3-coder-plus",
+        description="Model name to use for Qwen API requests"
     )
 
     # MCP Server Configuration
@@ -109,40 +132,6 @@ class Settings(BaseSettings):
         description="Maximum message content size in bytes (32KB)"
     )
 
-    # Token Management Configuration
-    QWEN_TOKEN_DATABASE_URL: str = Field(
-        default=f"sqlite:///{os.getcwd()}/qwen_tokens.db",
-        description="SQLite database URL for token storage"
-    )
-    QWEN_TOKEN_REFRESH_INTERVAL_MINUTES: int = Field(
-        default=30,
-        description="Interval in minutes for token refresh checks"
-    )
-    QWEN_TOKEN_EXPIRY_THRESHOLD_HOURS: int = Field(
-        default=1,
-        description="Refresh token if it expires within this many hours"
-    )
-    QWEN_TOKEN_REFRESH_TIMEOUT_SECONDS: int = Field(
-        default=5,
-        description="Maximum time to wait for token refresh in seconds"
-    )
-    QWEN_CLIENT_ID: Optional[str] = Field(
-        default=None,
-        description="Qwen API Client ID"
-    )
-    QWEN_TOKEN_URL: str = Field(
-        default="https://chat.qwen.ai/api/v1/oauth2/token",
-        description="Qwen token refresh endpoint URL"
-    )
-    QWEN_API_BASE_URL: str = Field(
-        default="https://portal.qwen.ai/v1",
-        description="Qwen API base URL"
-    )
-    QWEN_MAX_CONCURRENT_AGENTS: int = Field(
-        default=100,
-        description="Maximum number of concurrent agent invocations"
-    )
-
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
@@ -165,6 +154,23 @@ class Settings(BaseSettings):
         if v_upper not in allowed_levels:
             raise ValueError(f"LOG_LEVEL must be one of {allowed_levels}")
         return v_upper
+
+    @field_validator("QWEN_PROXY_LIST")
+    @classmethod
+    def validate_proxy_list(cls, v: str) -> str:
+        """Validate proxy list format."""
+        if not v:
+            return v
+
+        proxies = [proxy.strip() for proxy in v.split(',') if proxy.strip()]
+        for proxy in proxies:
+            # Basic validation that proxy looks like a URL with credentials
+            if not proxy.startswith(('http://', 'https://')):
+                raise ValueError(f"Proxy URL must start with http:// or https://: {proxy}")
+            if '@' not in proxy:
+                raise ValueError(f"Proxy URL must contain credentials in format protocol://user:pass@host:port: {proxy}")
+
+        return v
 
 
 @lru_cache
