@@ -78,6 +78,10 @@ starlette==0.50.0
     # via fastapi
 structlog==25.5.0
     # via creatorvault-backend (pyproject.toml)
+apscheduler==3.10.4
+    # via creatorvault-backend (pyproject.toml)
+requests==2.31.0
+    # via creatorvault-backend (pyproject.toml)
 typing-extensions==4.15.0
     # via
     #   alembic
