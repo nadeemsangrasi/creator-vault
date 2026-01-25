@@ -72,16 +72,17 @@ export function FloatingChatWidget() {
     });
 
     if (response.success && response.data) {
-      addSession(response.data);
+      const sessionData = response.data;
+      addSession(sessionData);
 
       // Initialize empty messages array for this session
-      setMessages(response.data.id, []);
+      setMessages(sessionData.id, []);
 
       // Mark this as a new session so we don't try to load messages
-      setNewSessionIds(prev => new Set(prev).add(response.data.id));
+      setNewSessionIds(prev => new Set(prev).add(sessionData.id));
 
       // Set as current session
-      setCurrentSession(response.data.id);
+      setCurrentSession(sessionData.id);
     } else {
       console.error("Failed to create session");
     }
@@ -97,16 +98,17 @@ export function FloatingChatWidget() {
       });
 
       if (response.success && response.data) {
-        addSession(response.data);
+        const sessionData = response.data;
+        addSession(sessionData);
 
         // Initialize empty messages array for this session
-        setMessages(response.data.id, []);
+        setMessages(sessionData.id, []);
 
         // Mark this as a new session so we don't try to load messages
-        setNewSessionIds(prev => new Set(prev).add(response.data.id));
+        setNewSessionIds(prev => new Set(prev).add(sessionData.id));
 
-        setCurrentSession(response.data.id);
-        sessionId = response.data.id;
+        setCurrentSession(sessionData.id);
+        sessionId = sessionData.id;
       } else {
         console.error("Failed to create session");
         return;
