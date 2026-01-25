@@ -248,43 +248,67 @@ Your goal is to transform scattered content thoughts into an organized, actionab
                 input=message
             )
 
-            # Process streaming events - check attributes safely
+             # Process streaming events
             async for event in result.stream_events():
                 # Handle raw response events (text streaming)
-                if hasattr(event, 'type') and event.type == "raw_response_event":
-                    if hasattr(event, 'data') and hasattr(event.data, 'delta'):
-                        yield {
-                            "event": "token",
-                            "data": {"token": event.data.delta}
-                        }
+                if event.type == "raw_response_event" and isinstance(event.data, ResponseTextDeltaEvent):
+                    yield {
+                        "event": "token",
+                        "data": {"token": event.data.delta}
+                    }
                 # Handle run item events (tool calls, outputs, messages)
-                elif hasattr(event, 'type') and event.type == "run_item_stream_event":
-                    if hasattr(event, 'item') and hasattr(event.item, 'type'):
-                        if event.item.type == "tool_call_item":
-                            yield {
-                                "event": "tool_call",
-                                "data": {
-                                    "tool_name": getattr(event.item, 'name', 'unknown'),
-                                    "arguments": getattr(event.item, 'arguments', '{}')
-                                }
+                elif event.type == "run_item_stream_event":
+                    if event.item.type == "tool_call_item":
+                        # Extract tool name from the raw_item attribute
+                        item = event.item
+                        tool_name = "unknown tool"
+
+                        # The tool name is in item.raw_item.name
+                        if hasattr(item, 'raw_item') and item.raw_item:
+                            raw_item = item.raw_item
+                            # Extract name from raw_item
+                            tool_name = getattr(raw_item, 'name', None)
+
+                            # If it's an MCP tool, also check for server_label
+                            if hasattr(raw_item, 'server_label'):
+                                server_label = getattr(raw_item, 'server_label', None)
+                                if server_label and tool_name:
+                                    tool_name = f"{server_label}.{tool_name}"
+
+                        # Fallback to other possible locations
+                        if not tool_name or tool_name == "unknown tool":
+                            tool_name = (
+                                getattr(item, 'name', None) or
+                                getattr(item, 'tool_name', None) or
+                                'unknown tool'
+                            )
+
+                        # Extract arguments from raw_item
+                        arguments = '{}'
+                        if hasattr(item, 'raw_item') and item.raw_item:
+                            arguments = getattr(item.raw_item, 'arguments', '{}')
+
+                        yield {
+                            "event": "tool_call",
+                            "data": {
+                                "tool_name": tool_name,
+                                "arguments": arguments
                             }
-                        elif event.item.type == "tool_call_output_item":
-                            yield {
-                                "event": "tool_result",
-                                "data": {
-                                    "output": getattr(event.item, 'output', '')
-                                }
+                        }
+                    elif event.item.type == "tool_call_output_item":
+                        yield {
+                            "event": "tool_result",
+                            "data": {
+                                "output": event.item.output
                             }
-                        elif event.item.type == "message_output_item":
-                            # Final message output
-                            try:
-                                text = ItemHelpers.text_message_output(event.item) if ItemHelpers else str(getattr(event.item, 'content', ''))
-                            except:
-                                text = str(event.item)
-                            yield {
-                                "event": "message",
-                                "data": {"content": text}
-                            }
+                        }
+                    elif event.item.type == "message_output_item":
+                        # Final message output
+                        text = ItemHelpers.text_message_output(event.item) if ItemHelpers else str(event.item)
+                        yield {
+                            "event": "message",
+                            "data": {"content": text}
+                        }
 
             # Emit completion event
             yield {
