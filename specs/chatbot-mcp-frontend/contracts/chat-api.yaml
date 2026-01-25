@@ -1,0 +1,649 @@
+openapi: 3.0.3
+info:
+  title: CreatorVault Chat API
+  description: API for chatbot functionality in CreatorVault application
+  version: 1.0.0
+servers:
+  - url: http://localhost:8000
+    description: Development server
+  - url: https://api.creatorvault.com
+    description: Production server
+
+paths:
+  /api/v1/chat/sessions:
+    get:
+      summary: List chat sessions
+      description: Retrieve a list of chat sessions for the authenticated user
+      tags:
+        - Chat Sessions
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+          description: Maximum number of sessions to return
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 0
+          description: Offset for pagination
+        - name: archived
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          description: Include archived sessions
+      responses:
+        '200':
+          description: List of chat sessions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ChatSession'
+                  total:
+                    type: integer
+                  limit:
+                    type: integer
+                  offset:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+      security:
+        - bearerAuth: []
+
+    post:
+      summary: Create chat session
+      description: Create a new chat session
+      tags:
+        - Chat Sessions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - title
+              properties:
+                title:
+                  type: string
+                  maxLength: 200
+                description:
+                  type: string
+                  maxLength: 500
+                metadata:
+                  type: object
+      responses:
+        '201':
+          description: Chat session created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatSession'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+      security:
+        - bearerAuth: []
+
+  /api/v1/chat/sessions/{sessionId}:
+    get:
+      summary: Get chat session
+      description: Retrieve a specific chat session by ID
+      tags:
+        - Chat Sessions
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Unique identifier for the chat session
+      responses:
+        '200':
+          description: Chat session details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatSessionWithMessages'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+      security:
+        - bearerAuth: []
+
+    put:
+      summary: Update chat session
+      description: Update a specific chat session
+      tags:
+        - Chat Sessions
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Unique identifier for the chat session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                  maxLength: 200
+                description:
+                  type: string
+                  maxLength: 500
+                isArchived:
+                  type: boolean
+                metadata:
+                  type: object
+      responses:
+        '200':
+          description: Chat session updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatSession'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+      security:
+        - bearerAuth: []
+
+    delete:
+      summary: Delete chat session
+      description: Delete a specific chat session
+      tags:
+        - Chat Sessions
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Unique identifier for the chat session
+      responses:
+        '204':
+          description: Chat session deleted
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+      security:
+        - bearerAuth: []
+
+  /api/v1/chat/messages:
+    get:
+      summary: List chat messages
+      description: Retrieve a list of messages for a specific chat session
+      tags:
+        - Chat Messages
+      parameters:
+        - name: sessionId
+          in: query
+          required: true
+          schema:
+            type: string
+          description: Session ID to filter messages
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 50
+            maximum: 200
+          description: Maximum number of messages to return
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 0
+          description: Offset for pagination
+      responses:
+        '200':
+          description: List of chat messages
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ChatMessage'
+                  total:
+                    type: integer
+                  limit:
+                    type: integer
+                  offset:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+      security:
+        - bearerAuth: []
+
+    post:
+      summary: Send chat message
+      description: Send a new message in a chat session
+      tags:
+        - Chat Messages
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - sessionId
+                - content
+              properties:
+                sessionId:
+                  type: string
+                content:
+                  type: string
+                  maxLength: 10000
+                role:
+                  type: string
+                  enum: [user, assistant, system]
+                  default: user
+                parentId:
+                  type: string
+                metadata:
+                  type: object
+      responses:
+        '201':
+          description: Chat message created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatMessage'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+      security:
+        - bearerAuth: []
+
+  /api/v1/chat/messages/stream:
+    post:
+      summary: Stream chat message
+      description: Send a message and stream the response in real-time
+      tags:
+        - Chat Messages
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - sessionId
+                - messages
+              properties:
+                sessionId:
+                  type: string
+                messages:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/ChatMessage'
+                  minItems: 1
+                system:
+                  type: string
+                model:
+                  type: string
+                maxTokens:
+                  type: integer
+                useMCPTools:
+                  type: boolean
+                  default: true
+      responses:
+        '200':
+          description: Server-Sent Events stream of chat responses
+          content:
+            text/event-stream:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                    enum: [message.start, content.delta, tool_use.start, tool_use.result, message.finish, error]
+                  id:
+                    type: string
+                  delta:
+                    type: object
+                    properties:
+                      text:
+                        type: string
+                  result:
+                    type: object
+                    properties:
+                      tool_name:
+                        type: string
+                      output:
+                        type: string
+                  usage:
+                    type: object
+                    properties:
+                      input_tokens:
+                        type: integer
+                      output_tokens:
+                        type: integer
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+      security:
+        - bearerAuth: []
+
+  /api/v1/chat/messages/{messageId}:
+    get:
+      summary: Get chat message
+      description: Retrieve a specific chat message by ID
+      tags:
+        - Chat Messages
+      parameters:
+        - name: messageId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Unique identifier for the chat message
+      responses:
+        '200':
+          description: Chat message details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatMessage'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+      security:
+        - bearerAuth: []
+
+    delete:
+      summary: Delete chat message
+      description: Delete a specific chat message
+      tags:
+        - Chat Messages
+      parameters:
+        - name: messageId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Unique identifier for the chat message
+      responses:
+        '204':
+          description: Chat message deleted
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+      security:
+        - bearerAuth: []
+
+  /api/v1/mcp/tools:
+    get:
+      summary: List MCP tools
+      description: Retrieve a list of available MCP tools
+      tags:
+        - MCP Tools
+      responses:
+        '200':
+          description: List of MCP tools
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tools:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MCPTool'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+      security:
+        - bearerAuth: []
+
+  /api/v1/mcp/invoke:
+    post:
+      summary: Invoke MCP tool
+      description: Execute an MCP tool with specified parameters
+      tags:
+        - MCP Tools
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - tool_name
+                - input
+              properties:
+                tool_name:
+                  type: string
+                input:
+                  type: object
+                user_id:
+                  type: string
+      responses:
+        '200':
+          description: MCP tool result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tool_name:
+                    type: string
+                  result:
+                    type: object
+                  execution_time_ms:
+                    type: number
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+      security:
+        - bearerAuth: []
+
+components:
+  schemas:
+    ChatSession:
+      type: object
+      properties:
+        id:
+          type: string
+        user_id:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        last_message_at:
+          type: string
+          format: date-time
+        is_active:
+          type: boolean
+        is_archived:
+          type: boolean
+        metadata:
+          type: object
+      required:
+        - id
+        - user_id
+        - title
+        - created_at
+        - updated_at
+
+    ChatSessionWithMessages:
+      allOf:
+        - $ref: '#/components/schemas/ChatSession'
+        - type: object
+          properties:
+            messages:
+              type: array
+              items:
+                $ref: '#/components/schemas/ChatMessage'
+
+    ChatMessage:
+      type: object
+      properties:
+        id:
+          type: string
+        session_id:
+          type: string
+        user_id:
+          type: string
+        role:
+          type: string
+          enum: [user, assistant, system]
+        content:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [sent, delivered, read, error]
+        parent_id:
+          type: string
+        tool_call_ids:
+          type: array
+          items:
+            type: string
+        metadata:
+          type: object
+      required:
+        - id
+        - session_id
+        - user_id
+        - role
+        - content
+        - created_at
+        - status
+
+    MCPTool:
+      type: object
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        input_schema:
+          type: object
+        output_schema:
+          type: object
+      required:
+        - name
+        - description
+        - input_schema
+
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            type:
+              type: string
+            message:
+              type: string
+            code:
+              type: string
+            details:
+              type: object
+        request_id:
+          type: string
+      required:
+        - error
+
+  responses:
+    UnauthorizedError:
+      description: Unauthorized - Invalid or missing authentication token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    BadRequestError:
+      description: Bad Request - Invalid request parameters or body
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ForbiddenError:
+      description: Forbidden - Insufficient permissions
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFoundError:
+      description: Not Found - Resource does not exist
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooManyRequestsError:
+      description: Too Many Requests - Rate limit exceeded
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

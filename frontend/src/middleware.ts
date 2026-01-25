@@ -21,6 +21,10 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(new URL("/signin", request.url));
   }
 
+  if (!session && request.nextUrl.pathname.startsWith("/chat")) {
+    return NextResponse.redirect(new URL("/signin", request.url));
+  }
+
   if (session && request.nextUrl.pathname.startsWith("/signin")) {
     return NextResponse.redirect(new URL("/dashboard", request.url));
   }
@@ -33,5 +37,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/dashboard/:path*", "/ideas/:path*", "/signin", "/signup"],
+  matcher: ["/dashboard/:path*", "/ideas/:path*", "/chat/:path*", "/signin", "/signup"],
 };
