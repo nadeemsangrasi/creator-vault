@@ -1,7 +1,12 @@
 "use client";
 
 import { UserMenu } from "@/components/auth/user-menu";
-import { Sparkles, LayoutDashboard, Lightbulb, MessageSquare } from "lucide-react";
+import {
+  Sparkles,
+  LayoutDashboard,
+  Lightbulb,
+  MessageSquare,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils/cn";
@@ -21,12 +26,23 @@ export default function ProtectedLayout({
     { name: "Chat", href: "/chat", icon: MessageSquare },
   ];
 
+  // Chat page needs full height without padding
+  const isChatPage = pathname === "/chat";
+
   return (
-    <div className="min-h-screen bg-muted/20">
+    <div className={cn(
+      "bg-muted/20",
+      isChatPage
+        ? "h-screen overflow-hidden"
+        : "min-h-screen"
+    )}>
       <header className="sticky top-0 z-40 w-full border-b bg-background/95 backdrop-blur">
         <div className="container flex h-16 items-center justify-between px-4 sm:px-6 lg:px-8">
           <div className="hidden md:flex items-center gap-4 sm:gap-8">
-            <Link href="/dashboard" className="flex items-center gap-2 font-bold text-xl">
+            <Link
+              href="/dashboard"
+              className="flex items-center gap-2 font-bold text-xl"
+            >
               <Sparkles className="w-5 h-5 text-primary" />
               <span>CreatorVault</span>
             </Link>
@@ -64,7 +80,13 @@ export default function ProtectedLayout({
           </div>
         </div>
       </header>
-      <main className="container py-8 px-4 sm:px-6 lg:px-8">
+      <main
+        className={cn(
+          isChatPage
+            ? "h-[calc(100vh-4rem)] w-full overflow-hidden scrollbar-hide"
+            : "container py-8 px-4 sm:px-6 lg:px-8"
+        )}
+      >
         {children}
       </main>
     </div>

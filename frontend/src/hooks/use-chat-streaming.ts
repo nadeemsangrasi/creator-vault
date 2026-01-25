@@ -29,6 +29,7 @@ export function useChatStreaming(): UseChatStreamingReturn {
     setActiveToolCall,
     updateToolCallStatus,
     setStreamingSessionId,
+    streamingSessionId,
     incrementUnreadCount,
     isFloatingWidgetOpen,
   } = useChatStore();
@@ -54,9 +55,13 @@ export function useChatStreaming(): UseChatStreamingReturn {
   const sendMessage = useCallback(
     async (request: ChatStreamRequest) => {
       setError(null);
-      setIsStreaming(true);
+      // Don't set isStreaming yet - wait for first token
+      // This allows the "Thinking..." indicator to show
       setStreamingMessage("");
       setStreamingSessionId(request.session_id || null);
+
+      console.log("🎬 Stream starting for session:", request.session_id);
+      console.log("📊 Initial state - isStreaming:", false, "streamingSessionId:", request.session_id);
 
       try {
         // Get streaming URL and auth token
@@ -93,10 +98,12 @@ export function useChatStreaming(): UseChatStreamingReturn {
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
+        let firstTokenReceived = false;
+        let streamComplete = false; // Flag to track if stream is done
 
         console.log("Starting to read stream...");
 
-        while (true) {
+        while (true && !streamComplete) {
           const { done, value } = await reader.read();
 
           if (done) {
@@ -126,33 +133,20 @@ export function useChatStreaming(): UseChatStreamingReturn {
               const data = line.slice(6).trim();
 
               if (data === "[DONE]") {
-                console.log("Stream marked as DONE");
-                // Stream complete
-                const finalMessage = useChatStore.getState().streamingMessage;
-                const sessionId = useChatStore.getState().streamingSessionId;
+                console.log("🏁 Stream marked as DONE");
+                console.log("📊 Before reset - isStreaming:", useChatStore.getState().isStreaming);
+                console.log("📊 Before reset - streamingMessage:", useChatStore.getState().streamingMessage);
+                console.log("📊 Before reset - streamingSessionId:", useChatStore.getState().streamingSessionId);
 
-                console.log("Final message:", finalMessage);
-                console.log("Session ID:", sessionId);
-
-                if (finalMessage && sessionId) {
-                  // Add assistant message to store
-                  const assistantMessage: ChatMessage = {
-                    id: crypto.randomUUID(),
-                    session_id: sessionId,
-                    role: "assistant",
-                    content: finalMessage,
-                    timestamp: new Date().toISOString(),
-                  };
-                  addMessage(sessionId, assistantMessage);
-
-                  // Increment unread count if widget is closed
-                  if (!isFloatingWidgetOpen) {
-                    incrementUnreadCount();
-                  }
-                }
-
+                // Stream complete - reset streaming state
                 resetStreaming();
-                break;
+
+                console.log("📊 After reset - isStreaming:", useChatStore.getState().isStreaming);
+                console.log("📊 After reset - streamingMessage:", useChatStore.getState().streamingMessage);
+                console.log("📊 After reset - streamingSessionId:", useChatStore.getState().streamingSessionId);
+
+                streamComplete = true; // Set flag to exit while loop
+                break; // Break out of for loop
               }
 
               // Skip empty data
@@ -161,39 +155,22 @@ export function useChatStreaming(): UseChatStreamingReturn {
               }
 
               try {
-                // First try parsing as proper JSON
+                // Parse as JSON (backend now sends proper JSON)
                 const event = JSON.parse(data);
                 console.log("Parsed event:", event);
+
+                // Set isStreaming to true on first token
+                if (!firstTokenReceived && (event.event === "token" || event.token !== undefined)) {
+                  console.log("🎯 First token received! Setting isStreaming=true");
+                  setIsStreaming(true);
+                  firstTokenReceived = true;
+                  console.log("📊 State after first token - isStreaming:", true, "streamingSessionId:", request.session_id);
+                }
+
                 handleStreamEvent(event);
               } catch (e) {
-                console.error("Failed to parse as JSON:", e, "Raw data:", data);
-
-                // Try to convert Python dict format to JSON
-                // Handle both single and double quotes in values
-                try {
-                  // Use a more sophisticated approach: evaluate as JavaScript object literal
-                  // This is safe because we control the backend
-                  const sanitized = data
-                    .replace(/None/g, 'null')
-                    .replace(/True/g, 'true')
-                    .replace(/False/g, 'false');
-
-                  // Try parsing with Function constructor (safer than eval)
-                  const event = new Function('return ' + sanitized)();
-                  console.log("Parsed Python dict as object:", event);
-                  handleStreamEvent(event);
-                } catch (pythonError) {
-                  console.error("Failed to parse as Python dict:", pythonError);
-
-                  // Last resort: try regex extraction for token
-                  if (data.includes("token")) {
-                    const tokenMatch = data.match(/token['":\s]+([^'",}]+)/);
-                    if (tokenMatch && tokenMatch[1]) {
-                      console.log("Extracted token via regex:", tokenMatch[1]);
-                      handleStreamEvent({ event: "token", data: { token: tokenMatch[1] } });
-                    }
-                  }
-                }
+                console.error("Failed to parse JSON:", e, "Raw data:", data);
+                // Log error but don't crash - skip this event
               }
             }
           }
@@ -216,6 +193,7 @@ export function useChatStreaming(): UseChatStreamingReturn {
       setStreamingSessionId,
       resetStreaming,
       addMessage,
+      streamingSessionId,
       isFloatingWidgetOpen,
       incrementUnreadCount,
     ]
@@ -250,8 +228,22 @@ export function useChatStreaming(): UseChatStreamingReturn {
 
       switch (eventType) {
         case "message_created":
-          // User message was saved - skip adding again since we already added it optimistically
-          console.log("User message created:", event.data || event);
+          // Message was saved to database
+          const savedMessage = event.data || event;
+          console.log("Message created:", savedMessage);
+
+          // If it's an assistant message, add it to the store and reset streaming
+          if (savedMessage.role === "assistant") {
+            console.log("Assistant message saved, resetting streaming state");
+            const sessionId = savedMessage.session_id || streamingSessionId;
+            if (sessionId) {
+              // Add the complete message to the store
+              addMessage(sessionId, savedMessage);
+            }
+            // Reset streaming state since message is now saved
+            resetStreaming();
+          }
+          // User messages are already added optimistically, so skip
           break;
 
         case "token":
@@ -299,9 +291,15 @@ export function useChatStreaming(): UseChatStreamingReturn {
           break;
 
         case "completion":
-          // Stream completed
-          console.log("Stream completed");
+          // Stream completed - but don't reset yet, wait for message_created event
+          console.log("Stream completion event received");
           setActiveToolCall(null);
+          break;
+
+        case "stream_end":
+          // Final event - ensure streaming state is reset
+          console.log("🏁 Stream end event received, ensuring streaming is reset");
+          resetStreaming();
           break;
 
         case "error":

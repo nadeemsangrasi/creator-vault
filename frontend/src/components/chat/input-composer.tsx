@@ -11,7 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
 interface InputComposerProps {
-  onSend: (message: string) => void;
+  onSend: (message: string) => Promise<void>;
   disabled?: boolean;
   placeholder?: string;
   className?: string;
@@ -24,18 +24,29 @@ export function InputComposer({
   className,
 }: InputComposerProps) {
   const [message, setMessage] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     const trimmedMessage = message.trim();
-    if (!trimmedMessage || disabled) return;
+    if (!trimmedMessage || disabled || isSubmitting) return;
 
-    onSend(trimmedMessage);
+    setIsSubmitting(true);
     setMessage("");
 
     // Reset textarea height
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
+    }
+
+    try {
+      await onSend(trimmedMessage);
+    } catch (error) {
+      console.error("Failed to send message:", error);
+      // Restore message on error
+      setMessage(trimmedMessage);
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -64,17 +75,17 @@ export function InputComposer({
         onChange={handleInput}
         onKeyDown={handleKeyDown}
         placeholder={placeholder}
-        disabled={disabled}
+        disabled={disabled || isSubmitting}
         className="min-h-[60px] max-h-[200px] resize-none"
         rows={1}
       />
       <Button
         onClick={handleSubmit}
-        disabled={disabled || !message.trim()}
+        disabled={disabled || isSubmitting || !message.trim()}
         size="icon"
         className="h-[60px] w-[60px] shrink-0"
       >
-        {disabled ? (
+        {disabled || isSubmitting ? (
           <Loader2 className="h-5 w-5 animate-spin" />
         ) : (
           <Send className="h-5 w-5" />

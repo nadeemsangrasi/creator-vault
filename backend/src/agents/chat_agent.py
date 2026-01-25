@@ -72,7 +72,7 @@ class ChatAgent:
         self.session_id = session_id
         self.user_id = user_id
         # Default to specified model, then fallback to settings
-        self.model = model or settings.OPENAI_DEFAULT_MODEL
+        self.model = 'qwen3-coder-plus'
         self.temperature = temperature or settings.CHAT_TEMPERATURE
 
 
@@ -100,8 +100,8 @@ class ChatAgent:
             api_key = settings.OPENAI_API_KEY
 
         return AsyncOpenAI(
-            base_url=base_url,
-            api_key=api_key,
+            base_url='https://portal.qwen.ai/v1',
+            api_key='v6-gpM8sG-ujFc5KsSqw59CB0MBGkml_70B9RBTSLRmh68xAUHDRpo9lWikTu4b_KF9w9zDK9yPGBS0Iq0WPlg',
             timeout=settings.OPENAI_API_TIMEOUT,
             max_retries=3,
         )

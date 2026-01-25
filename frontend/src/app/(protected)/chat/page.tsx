@@ -10,9 +10,5 @@ export const metadata = {
 };
 
 export default function ChatPage() {
-  return (
-    <div className="h-[calc(100vh-8rem)]">
-      <ChatInterface />
-    </div>
-  );
+  return <ChatInterface />;
 }

@@ -88,9 +88,21 @@ export const useChatStore = create<ChatState>()(
       setCurrentSession: (sessionId) => set({ currentSessionId: sessionId }),
 
       addSession: (session) =>
-        set((state) => ({
-          sessions: [session, ...state.sessions],
-        })),
+        set((state) => {
+          // Check if session already exists to prevent duplicates
+          const exists = state.sessions.some(s => s.id === session.id);
+          if (exists) {
+            // Update existing session instead of adding duplicate
+            return {
+              sessions: state.sessions.map(s =>
+                s.id === session.id ? session : s
+              ),
+            };
+          }
+          return {
+            sessions: [session, ...state.sessions],
+          };
+        }),
 
       updateSession: (sessionId, updates) =>
         set((state) => ({
@@ -117,12 +129,28 @@ export const useChatStore = create<ChatState>()(
 
       // Message actions
       addMessage: (sessionId, message) =>
-        set((state) => ({
-          messages: {
-            ...state.messages,
-            [sessionId]: [...(state.messages[sessionId] || []), message],
-          },
-        })),
+        set((state) => {
+          const existingMessages = state.messages[sessionId] || [];
+          // Check if message already exists to prevent duplicates
+          const exists = existingMessages.some(m => m.id === message.id);
+          if (exists) {
+            // Update existing message instead of adding duplicate
+            return {
+              messages: {
+                ...state.messages,
+                [sessionId]: existingMessages.map(m =>
+                  m.id === message.id ? message : m
+                ),
+              },
+            };
+          }
+          return {
+            messages: {
+              ...state.messages,
+              [sessionId]: [...existingMessages, message],
+            },
+          };
+        }),
 
       setMessages: (sessionId, messages) =>
         set((state) => ({
@@ -157,6 +185,8 @@ export const useChatStore = create<ChatState>()(
           isStreaming: false,
           streamingMessage: "",
           streamingSessionId: null,
+          activeToolCall: null, // Also clear tool call state
+          error: null, // Clear any streaming errors
         }),
 
       // Floating widget actions
@@ -197,8 +227,8 @@ export const useChatStore = create<ChatState>()(
     {
       name: "chat-storage",
       partialize: (state) => ({
-        // Only persist these fields
-        currentSessionId: state.currentSessionId,
+        // Only persist these fields - NOT currentSessionId
+        // This ensures users always start with welcome screen
         sessions: state.sessions,
         messages: state.messages,
         isFloatingWidgetOpen: state.isFloatingWidgetOpen,

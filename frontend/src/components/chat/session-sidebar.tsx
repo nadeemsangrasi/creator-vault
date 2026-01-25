@@ -54,6 +54,12 @@ export function SessionSidebar({
     loadSessions();
   }, []);
 
+  // Reload sessions when a new session is added
+  useEffect(() => {
+    // Disabled automatic reload to prevent overwriting updated titles
+    // Sessions are updated via the store when titles change
+  }, [sessions.length]);
+
   const loadSessions = async () => {
     setLoading(true);
     const response = await chatApi.listSessions(50, 0, true);
@@ -64,9 +70,29 @@ export function SessionSidebar({
   };
 
   const handleDeleteSession = async (sessionId: string) => {
+    // Optimistic UI update - remove immediately
+    const sessionToDelete = sessions.find((s) => s.id === sessionId);
+    removeSession(sessionId);
+
+    // If we deleted the current session, switch to another or clear
+    if (sessionId === currentSessionId) {
+      const remainingSessions = sessions.filter((s) => s.id !== sessionId);
+      if (remainingSessions.length > 0) {
+        setCurrentSession(remainingSessions[0].id);
+      } else {
+        setCurrentSession(null);
+      }
+    }
+
+    // Make API call
     const response = await chatApi.deleteSession(sessionId);
-    if (response.success) {
-      removeSession(sessionId);
+
+    // If API call failed, restore the session
+    if (!response.success && sessionToDelete) {
+      setSessions([...sessions]);
+      if (sessionId === currentSessionId) {
+        setCurrentSession(sessionId);
+      }
     }
   };
 
@@ -95,7 +121,7 @@ export function SessionSidebar({
         </div>
 
         {/* Sessions list */}
-        <ScrollArea className="flex-1">
+        <ScrollArea className="flex-1 overflow-y-auto overflow-x-hidden">
           <div className="space-y-1 p-2">
             <AnimatePresence mode="popLayout">
               {sessions.map((session) => (
@@ -162,9 +188,7 @@ function SessionItem({
       exit={{ opacity: 0, x: -20 }}
       className={cn(
         "group relative flex items-center gap-2 rounded-lg p-3 cursor-pointer transition-colors",
-        isActive
-          ? "bg-primary/10 text-primary"
-          : "hover:bg-muted"
+        isActive ? "bg-primary/10 text-primary" : "hover:bg-muted"
       )}
       onClick={onSelect}
     >

@@ -1,4 +1,5 @@
 """Streaming chat endpoint with Server-Sent Events for real-time responses."""
+import json
 from uuid import UUID
 from typing import AsyncGenerator
 from fastapi import APIRouter, Depends, HTTPException, status, Query, Request
@@ -73,6 +74,41 @@ async def event_generator(
         # Emit message created event
         yield f"event: message_created\ndata: {user_message.model_dump_json()}\n\n"
 
+        # Fetch conversation history for context (last 10 messages)
+        # This ensures the agent has context from previous messages
+        messages_response = await chat_service.get_messages(
+            session_id=session_id,
+            user_id=user_id,
+            limit=10,  # Keep last 10 messages for context
+            offset=0,
+        )
+
+        # Build conversation history for agent context
+        conversation_history = []
+        if messages_response and hasattr(messages_response, 'messages'):
+            # Sort messages by timestamp (oldest first)
+            sorted_messages = sorted(messages_response.messages, key=lambda m: m.timestamp)
+
+            # Build conversation context
+            for msg in sorted_messages:
+                conversation_history.append({
+                    "role": msg.role,
+                    "content": msg.content,
+                })
+
+        # Build the full prompt with conversation history
+        if len(conversation_history) > 1:
+            # If we have history, format it as context
+            context_prompt = "Previous conversation:\n"
+            for msg in conversation_history[:-1]:  # Exclude the current message
+                role_label = "User" if msg["role"] == "user" else "Assistant"
+                context_prompt += f"{role_label}: {msg['content']}\n\n"
+            context_prompt += f"Current message:\nUser: {request.message}"
+            agent_input = context_prompt
+        else:
+            # First message in session, no history needed
+            agent_input = request.message
+
         from src.agents.chat_agent import MCPServerStreamableHttp, MCPServerStreamableHttpParams
 
         # Configure MCP server URL - connect to our local FastMCP server via HTTP
@@ -95,23 +131,66 @@ async def event_generator(
                 mcp_servers=[server],
             )
 
-            # Run agent and stream events
-            async for event in agent.run(request.message):
-                # Format as SSE
-                yield f"event: {event['event']}\ndata: {event['data']}\n\n"
+            # Initialize variables to collect the full response
+            full_assistant_content = ""
+
+            # Run agent with conversation history for context
+            async for event in agent.run(agent_input):
+                # Collect the full assistant content
+                if event["event"] == "token":
+                    token_content = event["data"].get("token", "")
+                    if token_content:
+                        full_assistant_content += token_content
+
+                    # Format as SSE - forward the token event as-is for real-time streaming
+                    yield f"event: {event['event']}\ndata: {json.dumps(event['data'])}\n\n"
+                elif event["event"] == "message":
+                    content = event["data"].get("content", "")
+                    if content:
+                        full_assistant_content = content
+
+                    # Format as SSE
+                    yield f"event: {event['event']}\ndata: {json.dumps(event['data'])}\n\n"
+                else:
+                    # For all other events (tool_call, tool_result, etc.), just forward them
+                    yield f"event: {event['event']}\ndata: {json.dumps(event['data'])}\n\n"
 
                 # Track tool invocations
                 if event["event"] == "tool_call":
-                    await chat_service.track_tool_invocation(
-                        session_id=session_id,
-                        tool_name=event["data"].get("tool_name", ""),
-                        input_params=event["data"].get("arguments", {}),
-                        message_id=user_message.id,
-                    )
+                    try:
+                        # Safely extract tool invocation data
+                        tool_name = event["data"].get("tool_name", "") if isinstance(event["data"], dict) else ""
+                        arguments = event["data"].get("arguments", {}) if isinstance(event["data"], dict) else {}
+
+                        await chat_service.track_tool_invocation(
+                            session_id=session_id,
+                            tool_name=tool_name,
+                            input_params=arguments,
+                            message_id=user_message.id,
+                        )
+                    except Exception as tool_error:
+                        logger.warning("Failed to track tool invocation", error=str(tool_error))
+
+            # After streaming is complete, save the full assistant response to the database
+            if full_assistant_content.strip():
+                assistant_message = await chat_service.add_message(
+                    session_id=session_id,
+                    role=ChatRole.ASSISTANT.value,
+                    content=full_assistant_content,
+                    user_id=user_id,
+                    parent_message_id=user_message.id,  # Link to the user's message
+                    model_used=request.model,
+                )
+
+                # Emit the complete message as well so frontend knows it's saved
+                yield f"event: message_created\ndata: {assistant_message.model_dump_json()}\n\n"
+
+            # Always send completion event to signal end of stream
+            yield f"event: stream_end\ndata: {json.dumps({{'status': 'completed'}})}\n\n"
 
     except Exception as e:
         logger.error("Stream error", error=str(e), user_id=user_id)
-        yield f"event: error\ndata: {str(e)}\n\n"
+        yield f"event: error\ndata: {json.dumps({'error': str(e)})}\n\n"
 
 
 @router.post("/stream")
