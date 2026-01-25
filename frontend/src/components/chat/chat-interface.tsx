@@ -21,6 +21,8 @@ interface ChatInterfaceProps {
 export function ChatInterface({ className }: ChatInterfaceProps) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [loadingMessages, setLoadingMessages] = useState(false);
+  const [initializing, setInitializing] = useState(true);
+  const [newSessionIds, setNewSessionIds] = useState<Set<string>>(new Set()); // Track new sessions
 
   const {
     currentSessionId,
@@ -32,6 +34,7 @@ export function ChatInterface({ className }: ChatInterfaceProps) {
     addMessage,
     streamingSessionId,
     resetStreaming,
+    setSessions,
   } = useChatStore();
 
   const { sendMessage, isStreaming, error } = useChatStreaming();
@@ -39,18 +42,44 @@ export function ChatInterface({ className }: ChatInterfaceProps) {
   // Only disable input if streaming is for the current session
   const isStreamingForCurrentSession = isStreaming && streamingSessionId === currentSessionId;
 
+  // Initialize: Load sessions from API on mount
+  useEffect(() => {
+    const initialize = async () => {
+      setInitializing(true);
+
+      // Always start fresh - no currentSessionId on mount
+      // This ensures users see the welcome screen
+      setCurrentSession(null);
+
+      // Load sessions from API
+      const response = await chatApi.listSessions(50, 0, true);
+      if (response.success && response.data) {
+        setSessions(response.data.sessions);
+      } else {
+        console.error("Failed to load sessions:", response.error);
+      }
+
+      setInitializing(false);
+    };
+    initialize();
+  }, []);
+
   // Load messages when session changes
   useEffect(() => {
     if (currentSessionId) {
-      console.log("🔀 Session changed to:", currentSessionId);
-
       // If we're streaming for a different session, reset streaming state
       if (isStreaming && streamingSessionId && streamingSessionId !== currentSessionId) {
-        console.log("⚠️ Switching away from streaming session, resetting streaming state");
         resetStreaming();
       }
 
-      loadMessages(currentSessionId);
+      // Check if this is a newly created session (hasn't had messages yet)
+      const isNewSession = newSessionIds.has(currentSessionId);
+
+      if (!isNewSession) {
+        // Always load messages from API for existing sessions
+        // This ensures we have the latest data
+        loadMessages(currentSessionId);
+      }
     }
   }, [currentSessionId]);
 
@@ -58,15 +87,13 @@ export function ChatInterface({ className }: ChatInterfaceProps) {
   // User will create new session when they send first message
 
   const loadMessages = async (sessionId: string) => {
-    console.log("📨 Loading messages for session:", sessionId);
     setLoadingMessages(true);
     const response = await chatApi.getMessages(sessionId, 100, 0);
     if (response.success && response.data) {
-      console.log("✅ Loaded", response.data.messages.length, "messages for session:", sessionId);
       // Replace messages entirely to avoid duplicates
       setMessages(sessionId, response.data.messages);
     } else {
-      console.error("❌ Failed to load messages:", response.error);
+      console.error("Failed to load messages:", response.error);
     }
     setLoadingMessages(false);
   };
@@ -77,69 +104,87 @@ export function ChatInterface({ className }: ChatInterfaceProps) {
     });
 
     if (response.success && response.data) {
-      addSession(response.data);
-      setCurrentSession(response.data.id);
-      return response.data.id;
+      const newSession = response.data;
+
+      // Add to sessions list
+      addSession(newSession);
+
+      // Initialize empty messages array for this session
+      setMessages(newSession.id, []);
+
+      // Mark this as a new session so we don't try to load messages
+      setNewSessionIds(prev => new Set(prev).add(newSession.id));
+
+      // Set as current session
+      setCurrentSession(newSession.id);
+
+      return newSession.id;
     }
+
+    console.error("Failed to create session:", response.error);
     return null;
   };
 
   const handleSendMessage = async (message: string) => {
-    let sessionId = currentSessionId;
-    let isNewSession = false;
+    try {
+      let sessionId = currentSessionId;
+      let isNewSession = false;
 
-    console.log("📤 Sending message to session:", sessionId);
-
-    // Create new session if none exists
-    if (!sessionId) {
-      console.log("🆕 No session exists, creating new one");
-      sessionId = await handleNewSession();
+      // Create new session if none exists
       if (!sessionId) {
-        console.error("❌ Failed to create session");
-        return;
+        sessionId = await handleNewSession();
+        if (!sessionId) {
+          throw new Error("Failed to create session");
+        }
+        isNewSession = true;
+
+        // Wait for store to update with new session
+        await new Promise(resolve => setTimeout(resolve, 100));
       }
-      isNewSession = true;
-      console.log("✅ Created new session:", sessionId);
-    }
 
-    // Add user message to UI immediately (optimistic update)
-    const optimisticMessageId = crypto.randomUUID();
-    const userMessage = {
-      id: optimisticMessageId,
-      session_id: sessionId,
-      role: "user" as const,
-      content: message,
-      timestamp: new Date().toISOString(),
-    };
-    console.log("➕ Adding optimistic user message:", optimisticMessageId);
-    addMessage(sessionId, userMessage);
+      // Add optimistic user message now that we have a session ID
+      const userMessage = {
+        id: crypto.randomUUID(),
+        session_id: sessionId,
+        role: "user" as const,
+        content: message,
+        timestamp: new Date().toISOString(),
+      };
+      addMessage(sessionId, userMessage);
 
-    // Send message and stream response
-    console.log("🚀 Starting stream for session:", sessionId);
-    await sendMessage({
-      message,
-      session_id: sessionId,
-      stream: true,
-    });
+      // Send message and stream response
+      await sendMessage({
+        message,
+        session_id: sessionId,
+        stream: true,
+      });
 
-    console.log("✅ Stream request completed for session:", sessionId);
+      // Remove from newSessionIds after first message is sent
+      // This allows subsequent visits to load messages from API
+      setNewSessionIds(prev => {
+        const updated = new Set(prev);
+        updated.delete(sessionId);
+        return updated;
+      });
 
-    // If this was a new session, generate a meaningful title from the first message
-    if (isNewSession) {
-      const title = generateSessionTitle(message);
-      console.log("📝 Updating session title to:", title);
-      const updateResponse = await chatApi.updateSession(sessionId, { title });
-      if (updateResponse.success && updateResponse.data) {
-        // Update the session in the store with the new title
-        const updatedSession = updateResponse.data;
-        const { updateSession } = useChatStore.getState();
-        updateSession(sessionId, { title: updatedSession.title });
-        console.log("✅ Session title updated in store:", updatedSession.title);
+      // If this was a new session, update title in background
+      if (isNewSession) {
+        const title = generateSessionTitle(message);
+        chatApi.updateSession(sessionId, { title }).then(updateResponse => {
+          if (updateResponse.success && updateResponse.data) {
+            const updatedSession = updateResponse.data;
+            const { updateSession } = useChatStore.getState();
+            updateSession(sessionId, { title: updatedSession.title });
+          }
+        }).catch(err => {
+          console.error("Failed to update title:", err);
+        });
       }
-    }
 
-    // Note: Messages are updated via SSE events (message_created)
-    // No need to reload messages here
+    } catch (error) {
+      console.error("Error sending message:", error);
+      throw error;
+    }
   };
 
   // Generate a meaningful session title from the first message
@@ -164,6 +209,21 @@ export function ChatInterface({ className }: ChatInterfaceProps) {
   };
 
   const currentMessages = currentSessionId ? messages[currentSessionId] || [] : [];
+
+  // Show loading UI while initializing
+  if (initializing) {
+    return (
+      <div className={cn("flex h-full w-full bg-background overflow-hidden items-center justify-center", className)}>
+        <div className="flex flex-col items-center gap-4">
+          <Loader2 className="h-12 w-12 animate-spin text-primary" />
+          <div className="text-center">
+            <p className="text-lg font-medium">Setting up chat...</p>
+            <p className="text-sm text-muted-foreground">Just a moment</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={cn("flex h-full w-full bg-background overflow-hidden", className)}>
@@ -194,6 +254,7 @@ export function ChatInterface({ className }: ChatInterfaceProps) {
             <MessageDisplay
               messages={currentMessages}
               sessionId={currentSessionId}
+              isLoadingMessages={loadingMessages}
             />
           )}
         </div>

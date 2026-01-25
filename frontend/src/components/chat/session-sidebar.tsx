@@ -13,6 +13,7 @@ import {
   ChevronRight,
   Trash2,
   MoreVertical,
+  Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -49,7 +50,7 @@ export function SessionSidebar({
   } = useChatStore();
   const [loading, setLoading] = useState(false);
 
-  // Load sessions on mount
+  // Load sessions on mount - always fetch fresh from API
   useEffect(() => {
     loadSessions();
   }, []);
@@ -123,28 +124,37 @@ export function SessionSidebar({
         {/* Sessions list */}
         <ScrollArea className="flex-1 overflow-y-auto overflow-x-hidden">
           <div className="space-y-1 p-2">
-            <AnimatePresence mode="popLayout">
-              {sessions.map((session) => (
-                <SessionItem
-                  key={session.id}
-                  session={session}
-                  isActive={session.id === currentSessionId}
-                  onSelect={() => setCurrentSession(session.id)}
-                  onDelete={() => handleDeleteSession(session.id)}
-                />
-              ))}
-            </AnimatePresence>
-
-            {sessions.length === 0 && !loading && (
-              <div className="flex flex-col items-center justify-center py-8 text-center">
-                <MessageSquare className="h-12 w-12 text-muted-foreground/50 mb-2" />
-                <p className="text-sm text-muted-foreground">
-                  No conversations yet
-                </p>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Start a new chat to begin
-                </p>
+            {loading ? (
+              <div className="flex flex-col items-center justify-center py-8">
+                <Loader2 className="h-8 w-8 animate-spin text-muted-foreground mb-2" />
+                <p className="text-sm text-muted-foreground">Loading chats...</p>
               </div>
+            ) : (
+              <>
+                <AnimatePresence mode="popLayout">
+                  {sessions.map((session) => (
+                    <SessionItem
+                      key={session.id}
+                      session={session}
+                      isActive={session.id === currentSessionId}
+                      onSelect={() => setCurrentSession(session.id)}
+                      onDelete={() => handleDeleteSession(session.id)}
+                    />
+                  ))}
+                </AnimatePresence>
+
+                {sessions.length === 0 && (
+                  <div className="flex flex-col items-center justify-center py-8 text-center">
+                    <MessageSquare className="h-12 w-12 text-muted-foreground/50 mb-2" />
+                    <p className="text-sm text-muted-foreground">
+                      No conversations yet
+                    </p>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Start a new chat to begin
+                    </p>
+                  </div>
+                )}
+              </>
             )}
           </div>
         </ScrollArea>

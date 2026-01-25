@@ -186,10 +186,11 @@ async def event_generator(
                 yield f"event: message_created\ndata: {assistant_message.model_dump_json()}\n\n"
 
             # Always send completion event to signal end of stream
-            yield f"event: stream_end\ndata: {json.dumps({{'status': 'completed'}})}\n\n"
+            yield f"event: stream_end\ndata: {json.dumps({'status': 'completed'})}\n\n"
 
     except Exception as e:
         logger.error("Stream error", error=str(e), user_id=user_id)
+        # Always send error event with proper JSON
         yield f"event: error\ndata: {json.dumps({'error': str(e)})}\n\n"
 
 

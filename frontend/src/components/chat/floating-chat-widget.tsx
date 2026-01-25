@@ -6,7 +6,7 @@
 
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { MessageCircle, X, Minimize2, Maximize2 } from "lucide-react";
+import { MessageCircle, X, Minimize2, Maximize2, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -19,6 +19,9 @@ import { InputComposer } from "./input-composer";
 
 export function FloatingChatWidget() {
   const [isMinimized, setIsMinimized] = useState(false);
+  const [loadingMessages, setLoadingMessages] = useState(false);
+  const [newSessionIds, setNewSessionIds] = useState<Set<string>>(new Set()); // Track new sessions
+
   const {
     isFloatingWidgetOpen,
     toggleFloatingWidget,
@@ -41,17 +44,46 @@ export function FloatingChatWidget() {
     }
   }, [isFloatingWidgetOpen, clearUnreadCount]);
 
-  // Load messages when session changes
+  // Load messages when session changes - only if not already loaded
   useEffect(() => {
     if (isFloatingWidgetOpen && currentSessionId) {
-      loadMessages(currentSessionId);
+      // Check if this is a newly created session
+      const isNewSession = newSessionIds.has(currentSessionId);
+
+      if (!isNewSession) {
+        // Always load messages from API for existing sessions
+        loadMessages(currentSessionId);
+      }
     }
   }, [currentSessionId, isFloatingWidgetOpen]);
 
   const loadMessages = async (sessionId: string) => {
+    setLoadingMessages(true);
     const response = await chatApi.getMessages(sessionId, 50, 0);
     if (response.success && response.data) {
       setMessages(sessionId, response.data.messages);
+    }
+    setLoadingMessages(false);
+  };
+
+  const handleNewSession = async () => {
+    const response = await chatApi.createSession({
+      title: "Quick Chat",
+    });
+
+    if (response.success && response.data) {
+      addSession(response.data);
+
+      // Initialize empty messages array for this session
+      setMessages(response.data.id, []);
+
+      // Mark this as a new session so we don't try to load messages
+      setNewSessionIds(prev => new Set(prev).add(response.data.id));
+
+      // Set as current session
+      setCurrentSession(response.data.id);
+    } else {
+      console.error("Failed to create session");
     }
   };
 
@@ -66,6 +98,13 @@ export function FloatingChatWidget() {
 
       if (response.success && response.data) {
         addSession(response.data);
+
+        // Initialize empty messages array for this session
+        setMessages(response.data.id, []);
+
+        // Mark this as a new session so we don't try to load messages
+        setNewSessionIds(prev => new Set(prev).add(response.data.id));
+
         setCurrentSession(response.data.id);
         sessionId = response.data.id;
       } else {
@@ -89,6 +128,13 @@ export function FloatingChatWidget() {
       message,
       session_id: sessionId,
       stream: true,
+    });
+
+    // Remove from newSessionIds after first message is sent
+    setNewSessionIds(prev => {
+      const updated = new Set(prev);
+      updated.delete(sessionId);
+      return updated;
     });
   };
 
@@ -131,17 +177,17 @@ export function FloatingChatWidget() {
               opacity: 1,
               y: 0,
               scale: 1,
-              height: isMinimized ? "60px" : "600px",
+              height: isMinimized ? "60px" : "min(700px, calc(100vh - 100px))",
             }}
             exit={{ opacity: 0, y: 20, scale: 0.95 }}
             transition={{ type: "spring", stiffness: 260, damping: 20 }}
             className={cn(
               "flex flex-col bg-background border rounded-lg shadow-2xl overflow-hidden",
-              isMinimized ? "w-80" : "w-96"
+              isMinimized ? "w-80" : "w-[500px]"
             )}
           >
             {/* Header */}
-            <div className="flex items-center justify-between border-b p-3 bg-muted/50">
+            <div className="flex items-center justify-between border-b p-3 bg-muted/50 shrink-0">
               <div className="flex items-center gap-2">
                 <MessageCircle className="h-5 w-5" />
                 <h3 className="font-semibold">Chat Assistant</h3>
@@ -150,8 +196,18 @@ export function FloatingChatWidget() {
                 <Button
                   variant="ghost"
                   size="icon"
+                  onClick={handleNewSession}
+                  className="h-8 w-8"
+                  title="New chat"
+                >
+                  <Plus className="h-4 w-4" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
                   onClick={() => setIsMinimized(!isMinimized)}
                   className="h-8 w-8"
+                  title={isMinimized ? "Maximize" : "Minimize"}
                 >
                   {isMinimized ? (
                     <Maximize2 className="h-4 w-4" />
@@ -164,6 +220,7 @@ export function FloatingChatWidget() {
                   size="icon"
                   onClick={toggleFloatingWidget}
                   className="h-8 w-8"
+                  title="Close"
                 >
                   <X className="h-4 w-4" />
                 </Button>
@@ -174,7 +231,7 @@ export function FloatingChatWidget() {
             {!isMinimized && (
               <>
                 {/* Messages */}
-                <ScrollArea className="flex-1 p-4">
+                <ScrollArea className="flex-1 p-4 min-h-0">
                   {currentMessages.length === 0 && !isStreaming ? (
                     <div className="flex h-full flex-col items-center justify-center text-center p-4">
                       <MessageCircle className="h-12 w-12 text-muted-foreground/50 mb-2" />
@@ -183,12 +240,16 @@ export function FloatingChatWidget() {
                       </p>
                     </div>
                   ) : (
-                    <MessageDisplay messages={currentMessages} />
+                    <MessageDisplay
+                      messages={currentMessages}
+                      sessionId={currentSessionId}
+                      isLoadingMessages={loadingMessages}
+                    />
                   )}
                 </ScrollArea>
 
                 {/* Input */}
-                <div className="border-t p-3">
+                <div className="border-t p-3 shrink-0">
                   <InputComposer
                     onSend={handleSendMessage}
                     disabled={isStreaming}

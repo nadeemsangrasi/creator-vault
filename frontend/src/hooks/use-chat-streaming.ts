@@ -55,13 +55,8 @@ export function useChatStreaming(): UseChatStreamingReturn {
   const sendMessage = useCallback(
     async (request: ChatStreamRequest) => {
       setError(null);
-      // Don't set isStreaming yet - wait for first token
-      // This allows the "Thinking..." indicator to show
       setStreamingMessage("");
       setStreamingSessionId(request.session_id || null);
-
-      console.log("🎬 Stream starting for session:", request.session_id);
-      console.log("📊 Initial state - isStreaming:", false, "streamingSessionId:", request.session_id);
 
       try {
         // Get streaming URL and auth token
@@ -101,50 +96,35 @@ export function useChatStreaming(): UseChatStreamingReturn {
         let firstTokenReceived = false;
         let streamComplete = false; // Flag to track if stream is done
 
-        console.log("Starting to read stream...");
-
         while (true && !streamComplete) {
           const { done, value } = await reader.read();
 
           if (done) {
-            console.log("Stream reading complete");
             break;
           }
 
           // Decode chunk and add to buffer
           const chunk = decoder.decode(value, { stream: true });
-          console.log("Raw chunk received:", chunk);
           buffer += chunk;
 
           // Process complete SSE messages
           const lines = buffer.split("\n");
           buffer = lines.pop() || ""; // Keep incomplete line in buffer
 
-          for (const line of lines) {
-            console.log("Processing line:", line);
+          let currentEventType: string | null = null;
 
+          for (const line of lines) {
             if (line.startsWith("event: ")) {
-              const eventType = line.slice(7).trim();
-              console.log("Event type:", eventType);
-              continue; // Event type is on separate line
+              currentEventType = line.slice(7).trim();
+              continue; // Event type is on separate line, wait for data
             }
 
             if (line.startsWith("data: ")) {
               const data = line.slice(6).trim();
 
               if (data === "[DONE]") {
-                console.log("🏁 Stream marked as DONE");
-                console.log("📊 Before reset - isStreaming:", useChatStore.getState().isStreaming);
-                console.log("📊 Before reset - streamingMessage:", useChatStore.getState().streamingMessage);
-                console.log("📊 Before reset - streamingSessionId:", useChatStore.getState().streamingSessionId);
-
                 // Stream complete - reset streaming state
                 resetStreaming();
-
-                console.log("📊 After reset - isStreaming:", useChatStore.getState().isStreaming);
-                console.log("📊 After reset - streamingMessage:", useChatStore.getState().streamingMessage);
-                console.log("📊 After reset - streamingSessionId:", useChatStore.getState().streamingSessionId);
-
                 streamComplete = true; // Set flag to exit while loop
                 break; // Break out of for loop
               }
@@ -156,28 +136,34 @@ export function useChatStreaming(): UseChatStreamingReturn {
 
               try {
                 // Parse as JSON (backend now sends proper JSON)
-                const event = JSON.parse(data);
-                console.log("Parsed event:", event);
+                const eventData = JSON.parse(data);
+
+                // Combine event type with data
+                const event = {
+                  event: currentEventType || eventData.event || eventData.type,
+                  data: eventData,
+                  ...eventData, // Spread data properties for backward compatibility
+                };
 
                 // Set isStreaming to true on first token
                 if (!firstTokenReceived && (event.event === "token" || event.token !== undefined)) {
-                  console.log("🎯 First token received! Setting isStreaming=true");
                   setIsStreaming(true);
                   firstTokenReceived = true;
-                  console.log("📊 State after first token - isStreaming:", true, "streamingSessionId:", request.session_id);
                 }
 
                 handleStreamEvent(event);
+
+                // Reset event type after processing
+                currentEventType = null;
               } catch (e) {
-                console.error("Failed to parse JSON:", e, "Raw data:", data);
-                // Log error but don't crash - skip this event
+                console.error("Failed to parse SSE event:", data);
               }
             }
           }
         }
       } catch (err: any) {
         if (err.name === "AbortError") {
-          console.log("Stream cancelled by user");
+          // Stream cancelled by user
         } else {
           console.error("Stream error:", err);
           setError(err.message || "Failed to stream message");
@@ -204,8 +190,6 @@ export function useChatStreaming(): UseChatStreamingReturn {
    */
   const handleStreamEvent = useCallback(
     (event: any) => {
-      console.log("Stream event received:", event);
-
       // Determine event type - could be in 'event', 'type', or inferred from data
       let eventType = event.event || event.type;
 
@@ -224,31 +208,28 @@ export function useChatStreaming(): UseChatStreamingReturn {
         }
       }
 
-      console.log("Determined event type:", eventType);
-
       switch (eventType) {
         case "message_created":
           // Message was saved to database
           const savedMessage = event.data || event;
-          console.log("Message created:", savedMessage);
 
           // If it's an assistant message, add it to the store and reset streaming
           if (savedMessage.role === "assistant") {
-            console.log("Assistant message saved, resetting streaming state");
             const sessionId = savedMessage.session_id || streamingSessionId;
             if (sessionId) {
               // Add the complete message to the store
               addMessage(sessionId, savedMessage);
+
+              // Wait a tick to ensure the message is rendered before clearing streaming state
+              setTimeout(() => {
+                resetStreaming();
+              }, 50);
             }
-            // Reset streaming state since message is now saved
-            resetStreaming();
           }
-          // User messages are already added optimistically, so skip
           break;
 
         case "token":
           // Append token to streaming message
-          // Token could be in event.data.token, event.token, or event itself
           const token =
             event.data?.token ||
             event.data?.text ||
@@ -258,15 +239,22 @@ export function useChatStreaming(): UseChatStreamingReturn {
             event.delta ||
             "";
           if (token) {
-            console.log("Appending token:", token);
             appendStreamingMessage(token);
           }
           break;
 
         case "tool_call":
           // Tool execution started
-          const toolName = event.data?.tool_name || event.tool_name || "unknown";
-          console.log("Tool call:", toolName);
+          // Try multiple possible locations for tool name
+          const toolName =
+            event.data?.tool_name ||
+            event.tool_name ||
+            event.data?.name ||
+            event.name ||
+            event.data?.tool?.name ||
+            event.tool?.name ||
+            "unknown tool";
+
           setActiveToolCall({
             toolName,
             status: "pending",
@@ -276,7 +264,6 @@ export function useChatStreaming(): UseChatStreamingReturn {
 
         case "tool_result":
           // Tool execution completed
-          console.log("Tool result:", event.data || event);
           updateToolCallStatus("success", new Date());
           setTimeout(() => setActiveToolCall(null), 2000); // Clear after 2s
           break;
@@ -285,20 +272,19 @@ export function useChatStreaming(): UseChatStreamingReturn {
           // Complete message received
           const messageContent = event.data?.content || event.content || "";
           if (messageContent) {
-            console.log("Setting complete message:", messageContent);
             setStreamingMessage(messageContent);
           }
           break;
 
         case "completion":
-          // Stream completed - but don't reset yet, wait for message_created event
-          console.log("Stream completion event received");
+          // Stream completed - but DON'T reset yet
+          // Wait for message_created event with the saved assistant message
           setActiveToolCall(null);
           break;
 
         case "stream_end":
           // Final event - ensure streaming state is reset
-          console.log("🏁 Stream end event received, ensuring streaming is reset");
+          setActiveToolCall(null);
           resetStreaming();
           break;
 
@@ -312,7 +298,8 @@ export function useChatStreaming(): UseChatStreamingReturn {
           break;
 
         default:
-          console.log("Unknown or unhandled event type:", eventType, event);
+          // Unknown event type - silently ignore
+          break;
       }
     },
     [

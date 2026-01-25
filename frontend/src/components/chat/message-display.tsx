@@ -15,10 +15,11 @@ import { useChatStore } from "@/lib/store/chat-store";
 interface MessageDisplayProps {
   messages: ChatMessage[];
   sessionId: string | null; // Add sessionId prop
+  isLoadingMessages?: boolean; // Add loading state prop
   className?: string;
 }
 
-export function MessageDisplay({ messages, sessionId, className }: MessageDisplayProps) {
+export function MessageDisplay({ messages, sessionId, isLoadingMessages = false, className }: MessageDisplayProps) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const { isStreaming, streamingMessage, streamingSessionId, activeToolCall } = useChatStore();
 
@@ -29,29 +30,18 @@ export function MessageDisplay({ messages, sessionId, className }: MessageDispla
 
   // Check if we're waiting for a response (user sent message but no streaming yet)
   // IMPORTANT: Only show for THIS session, not all sessions
+  // Don't show if we're loading messages from API (switching sessions)
   const lastMessage = messages[messages.length - 1];
   const isWaitingForResponse =
     lastMessage?.role === "user" &&
     !isStreaming &&
     !streamingMessage &&
+    !isLoadingMessages && // Don't show when loading historical messages
     sessionId !== null; // Only show if we have a valid session
 
   // Only show streaming for THIS session (not any other session)
   const isStreamingForThisSession = isStreaming && streamingSessionId === sessionId;
   const hasStreamingMessageForThisSession = streamingMessage && streamingSessionId === sessionId;
-
-  // Debug logging
-  useEffect(() => {
-    if (sessionId) {
-      console.log(`🎨 MessageDisplay for session ${sessionId}:`, {
-        isStreaming,
-        streamingSessionId,
-        isStreamingForThisSession,
-        hasStreamingMessageForThisSession,
-        messageCount: messages.length,
-      });
-    }
-  }, [isStreaming, streamingSessionId, sessionId, messages.length]);
 
   return (
     <div className={cn("flex flex-col gap-4 p-4 w-full max-w-full", className)}>
