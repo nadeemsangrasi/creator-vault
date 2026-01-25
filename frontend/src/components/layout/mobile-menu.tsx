@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Menu, SunMoon } from "lucide-react";
 import Link from "next/link";
 import { UserMenu } from "@/components/auth/user-menu";
-import { Sparkles, LayoutDashboard, Lightbulb } from "lucide-react";
+import { Sparkles, LayoutDashboard, Lightbulb, MessageSquare } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils/cn";
 import { ThemeToggle } from "../theme-toggle";
@@ -14,6 +14,7 @@ export function MobileMenu() {
   const navigation = [
     { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
     { name: "Ideas", href: "/ideas", icon: Lightbulb },
+    { name: "Chat", href: "/chat", icon: MessageSquare },
   ];
 
   return (

@@ -1,7 +1,7 @@
 "use client";
 
 import { UserMenu } from "@/components/auth/user-menu";
-import { Sparkles, LayoutDashboard, Lightbulb } from "lucide-react";
+import { Sparkles, LayoutDashboard, Lightbulb, MessageSquare } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils/cn";
@@ -18,6 +18,7 @@ export default function ProtectedLayout({
   const navigation = [
     { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
     { name: "Ideas", href: "/ideas", icon: Lightbulb },
+    { name: "Chat", href: "/chat", icon: MessageSquare },
   ];
 
   return (
