@@ -35,7 +35,6 @@ except ImportError as e:
 
 from src.core.config import get_settings
 from src.core.logging import get_logger
-from src.services.qwen_token_manager import get_token_manager
 
 logger = get_logger(__name__)
 settings = get_settings()
@@ -76,7 +75,7 @@ class ChatAgent:
         self.user_id = user_id
 
         # Default to specified model, then fallback to Qwen from settings
-        self.model = model or settings.QWEN_MODEL
+        self.model = model or settings.MODEL
         self.temperature = temperature or settings.CHAT_TEMPERATURE
 
         # Track token validity
@@ -99,47 +98,26 @@ class ChatAgent:
             user_id=user_id,
             model=self.model,
         )
-
-    async def _get_valid_client(self) -> AsyncOpenAI:
+        
+    def _get_client(self) -> AsyncOpenAI:
         """Get a client with valid token, refreshing if necessary."""
-        current_time = time.time()
+        self.client = AsyncOpenAI(
+            api_key=settings.OPENROUTER_API_KEY,
+            base_url=settings.OPENROUTER_BASE_URL,
+            timeout=settings.OPENAI_API_TIMEOUT,
+            max_retries=3,
+        )
 
-        # Check if we need to refresh the client (every 10 minutes or if token might be expired)
-        if (self._client is None or current_time - self._last_token_check > 600):  # 10 minutes
-
-            token_manager = await get_token_manager()
-            token_data = await token_manager.ensure_valid_token()
-
-            if not token_data or not token_data.get("access_token"):
-                raise ValueError("Unable to obtain valid Qwen access token")
-
-            # Check if token expires soon (within refresh threshold)
-            now_ms = int(current_time * 1000)
-            token_expires_soon = (token_data["expiry_date"] - now_ms) <= (self.token_refresh_threshold * 1000)
-
-            if token_expires_soon or self._client is None:
-                # Create new client with fresh Qwen token
-                self._client = AsyncOpenAI(
-                    api_key=token_data["access_token"],
-                    base_url=settings.QWEN_BASE_URL,
-                    timeout=settings.OPENAI_API_TIMEOUT,
-                    max_retries=3,
-                )
-
-                logger.info("Created new OpenAI client with fresh Qwen token")
-
-            self._last_token_check = current_time
-
-        return self._client
+        return self.client
 
 
-    async def _create_agent(self, mcp_servers: Optional[list] = None) -> Any:
+    def _create_agent(self, mcp_servers: Optional[list] = None) -> Any:
         """Create agent with system instructions and MCP servers."""
         if Agent is None:
             raise ImportError("OpenAI Agents SDK not available. Please install with: uv add openai-agents")
 
-        # Get a valid client (this handles token refresh if needed)
-        client = await self._get_valid_client()
+        # # Get a valid client (this handles token refresh if needed)
+        client =  self._get_client()
 
         # Build optimized system prompt for content creation assistant
         system_prompt = self._build_optimized_system_prompt()
@@ -240,7 +218,7 @@ Your goal is to transform scattered content thoughts into an organized, actionab
         try:
             # Ensure we have a valid agent with fresh tokens before running
             # This recreates the agent to ensure it has the latest valid client
-            self._agent = await self._create_agent(mcp_servers=mcp_servers or self.mcp_servers)
+            self._agent =  self._create_agent(mcp_servers=mcp_servers or self.mcp_servers)
 
             # Run agent with streaming using run_streamed()
             result = Runner.run_streamed(
