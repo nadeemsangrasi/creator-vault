@@ -63,8 +63,10 @@ USER appuser
 # -----------------------------------------------------------------------------
 # Port Configuration
 # -----------------------------------------------------------------------------
-# Hugging Face Spaces REQUIRES port 7860
-EXPOSE 7860
+# Configurable port via PORT environment variable
+# Default: 8000 (Kubernetes), can be overridden to 7860 for Hugging Face Spaces
+ENV PORT=8000
+EXPOSE ${PORT}
 
 # -----------------------------------------------------------------------------
 # Health Check
@@ -74,13 +76,15 @@ EXPOSE 7860
 # - timeout: Allow 10 seconds for response
 # - start-period: Wait 60 seconds for app startup before checking
 # - retries: Mark unhealthy after 3 consecutive failures
+# Note: Uses PORT environment variable for flexibility
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-    CMD curl -f http://localhost:7860/health || exit 1
+    CMD curl -f http://localhost:${PORT}/health || exit 1
 
 # -----------------------------------------------------------------------------
 # Runtime Command
 # -----------------------------------------------------------------------------
 # Start uvicorn with:
 # - Host 0.0.0.0: Accept connections from all interfaces
-# - Port 7860: HF Spaces requirement
-CMD ["/app/.venv/bin/uvicorn", "main:app", "--host", "0.0.0.0", "--port", "7860"]
+# - Port from PORT environment variable (default: 8000)
+# For Hugging Face Spaces, set PORT=7860 in environment
+CMD /app/.venv/bin/uvicorn main:app --host 0.0.0.0 --port ${PORT}

@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "creatorvault-backend.configMapName" . }}
+  labels:
+    {{- include "creatorvault-backend.labels" . | nindent 4 }}
+data:
+  # Additional configuration data from values
+  {{- with .Values.configMap.data }}
+  {{- toYaml . | nindent 2 }}
+  {{- end }}

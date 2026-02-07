@@ -1,0 +1,129 @@
+Thank you for installing {{ .Chart.Name }}!
+
+Your CreatorVault Backend has been deployed to namespace: {{ .Release.Namespace }}
+
+Release name: {{ .Release.Name }}
+Chart version: {{ .Chart.Version }}
+App version: {{ .Chart.AppVersion }}
+
+=============================================================================
+
+{{- if .Values.migration.enabled }}
+DATABASE MIGRATIONS:
+
+  ✓ Database migrations have been configured to run automatically via init container
+  ✓ Migrations will run before each deployment using Alembic
+  ✓ Command: {{ .Values.migration.command | join " " }}
+
+{{- end }}
+
+=============================================================================
+
+To get the application URL:
+
+{{- if .Values.ingress.enabled }}
+{{- range $host := .Values.ingress.hosts }}
+  {{- range .paths }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ $host.host }}{{ .path }}
+  {{- end }}
+{{- end }}
+{{- else if contains "NodePort" .Values.service.type }}
+  export NODE_PORT=$(kubectl get --namespace {{ .Release.Namespace }} -o jsonpath="{.spec.ports[0].nodePort}" services {{ include "creatorvault-backend.fullname" . }})
+  export NODE_IP=$(kubectl get nodes --namespace {{ .Release.Namespace }} -o jsonpath="{.items[0].status.addresses[0].address}")
+  echo http://$NODE_IP:$NODE_PORT
+{{- else if contains "LoadBalancer" .Values.service.type }}
+  NOTE: It may take a few minutes for the LoadBalancer IP to be available.
+        You can watch the status by running:
+
+        kubectl get --namespace {{ .Release.Namespace }} svc -w {{ include "creatorvault-backend.fullname" . }}
+
+  export SERVICE_IP=$(kubectl get svc --namespace {{ .Release.Namespace }} {{ include "creatorvault-backend.fullname" . }} --template "{{"{{ range (index .status.loadBalancer.ingress 0) }}{{.}}{{ end }}"}}")
+  echo http://$SERVICE_IP:{{ .Values.service.port }}
+{{- else if contains "ClusterIP" .Values.service.type }}
+  export POD_NAME=$(kubectl get pods --namespace {{ .Release.Namespace }} -l "app.kubernetes.io/name={{ include "creatorvault-backend.name" . }},app.kubernetes.io/instance={{ .Release.Name }}" -o jsonpath="{.items[0].metadata.name}")
+  export CONTAINER_PORT=$(kubectl get pod --namespace {{ .Release.Namespace }} $POD_NAME -o jsonpath="{.spec.containers[0].ports[0].containerPort}")
+  echo "Visit http://127.0.0.1:8080 to use your application"
+  kubectl --namespace {{ .Release.Namespace }} port-forward $POD_NAME 8080:$CONTAINER_PORT
+{{- end }}
+
+=============================================================================
+
+API Documentation:
+
+  Once the service is running, you can access:
+  - OpenAPI/Swagger UI: http://<service-url>/docs
+  - ReDoc: http://<service-url>/redoc
+  - Health Check: http://<service-url>/health
+  - Readiness Check: http://<service-url>/health/ready
+
+=============================================================================
+
+Useful commands:
+
+  # Check deployment status
+  kubectl get deployment {{ include "creatorvault-backend.fullname" . }} -n {{ .Release.Namespace }}
+
+  # View pods
+  kubectl get pods -n {{ .Release.Namespace }} -l app.kubernetes.io/name={{ include "creatorvault-backend.name" . }}
+
+  # View logs (main container)
+  kubectl logs -n {{ .Release.Namespace }} -l app.kubernetes.io/name={{ include "creatorvault-backend.name" . }} --tail=100 -f
+
+{{- if .Values.migration.enabled }}
+  # View migration logs (init container)
+  kubectl logs -n {{ .Release.Namespace }} -l app.kubernetes.io/name={{ include "creatorvault-backend.name" . }} -c migration
+{{- end }}
+
+  # Check service
+  kubectl get svc {{ include "creatorvault-backend.fullname" . }} -n {{ .Release.Namespace }}
+
+{{- if .Values.ingress.enabled }}
+  # Check ingress
+  kubectl get ingress {{ include "creatorvault-backend.fullname" . }} -n {{ .Release.Namespace }}
+{{- end }}
+
+{{- if .Values.autoscaling.enabled }}
+  # Check HPA status
+  kubectl get hpa {{ include "creatorvault-backend.fullname" . }} -n {{ .Release.Namespace }}
+{{- end }}
+
+  # Execute commands in a pod
+  kubectl exec -it -n {{ .Release.Namespace }} $(kubectl get pod -n {{ .Release.Namespace }} -l app.kubernetes.io/name={{ include "creatorvault-backend.name" . }} -o jsonpath='{.items[0].metadata.name}') -- /bin/bash
+
+=============================================================================
+
+Configuration:
+
+  Environment: {{ .Values.env.ENVIRONMENT }}
+  Database Host: {{ .Values.database.host }}
+  Database Name: {{ .Values.database.name }}
+  Workers: {{ .Values.env.WORKERS_COUNT }}
+  Replicas: {{ if .Values.autoscaling.enabled }}{{ .Values.autoscaling.minReplicas }}-{{ .Values.autoscaling.maxReplicas }} (autoscaling){{ else }}{{ .Values.replicaCount }}{{ end }}
+
+=============================================================================
+
+IMPORTANT SECURITY NOTES:
+
+  ⚠️  Secrets Management:
+      - Database passwords and JWT secrets are stored in Kubernetes Secrets
+      - For production, use external secret management (Sealed Secrets, External Secrets Operator, or Vault)
+      - Never commit secrets to version control
+      - Rotate secrets regularly
+
+  ⚠️  Database Connection:
+      - Ensure database is accessible from the cluster
+      - Verify SSL/TLS settings for production
+      - Monitor connection pool metrics
+
+{{- if .Values.networkPolicy.enabled }}
+  ✓  Network policies are enabled for enhanced security
+{{- else }}
+  ⚠️  Network policies are disabled - consider enabling for production
+{{- end }}
+
+=============================================================================
+
+For more information, visit:
+  - Documentation: https://github.com/creatorvault/creatorvault
+  - Issues: https://github.com/creatorvault/creatorvault/issues
+  - API Documentation: http://<service-url>/docs

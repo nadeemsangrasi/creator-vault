@@ -67,6 +67,15 @@ class Settings(BaseSettings):
         default=120,
         description="OpenAI API timeout in seconds"
     )
+    
+    OPENROUTER_API_KEY: str = Field(
+        default="",
+        description="OpenRouter API key"
+    )
+    OPENROUTER_BASE_URL: str = Field(
+        default="https://openrouter.ai/api/v1",
+        description="OpenRouter API base URL"
+    )
 
     # Qwen API Configuration
     QWEN_CLIENT_ID: str = Field(
@@ -97,7 +106,7 @@ class Settings(BaseSettings):
         default="https://portal.qwen.ai/v1",
         description="Base URL for Qwen API requests"
     )
-    QWEN_MODEL: str = Field(
+    MODEL: str = Field(
         default="qwen3-coder-plus",
         description="Model name to use for Qwen API requests"
     )

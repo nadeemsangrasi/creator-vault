@@ -1,0 +1,195 @@
+# Default values for creatorvault-backend
+# This is a YAML-formatted file.
+# Declare variables to be passed into your templates.
+
+replicaCount: 2
+
+image:
+  repository: creatorvault-backend
+  pullPolicy: IfNotPresent
+  tag: "latest"
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  fsGroup: 1000
+
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+    - ALL
+  readOnlyRootFilesystem: false
+
+service:
+  type: ClusterIP
+  port: 8000
+  targetPort: 8000
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: "nginx"
+  annotations: {}
+    # cert-manager.io/cluster-issuer: "letsencrypt-prod"
+  hosts:
+    - host: api.creatorvault.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  #  - secretName: creatorvault-backend-tls
+  #    hosts:
+  #      - api.creatorvault.local
+
+resources:
+  limits:
+    cpu: 1000m
+    memory: 1Gi
+  requests:
+    cpu: 200m
+    memory: 256Mi
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 80
+  targetMemoryUtilizationPercentage: 80
+
+nodeSelector: {}
+
+tolerations: []
+
+affinity: {}
+
+# Pod Disruption Budget
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+# Network Policy
+networkPolicy:
+  enabled: false
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+      - podSelector:
+          matchLabels:
+            app.kubernetes.io/name: creatorvault-frontend
+  egress:
+    - to:
+      - namespaceSelector: {}
+      ports:
+      - protocol: TCP
+        port: 5432  # PostgreSQL
+
+# Service Monitor (Prometheus)
+serviceMonitor:
+  enabled: false
+  interval: 30s
+  path: /metrics
+
+# Database migration init container
+migration:
+  enabled: true
+  command:
+    - "/app/.venv/bin/alembic"
+    - "upgrade"
+    - "head"
+
+# Environment variables (non-sensitive)
+env:
+  host: "0.0.0.0"
+  port: "8000"
+  logLevel: "INFO"
+  allowedOrigins: "http://creatorvault-frontend.creatorvault.svc.cluster.local:3000"
+
+  # Chat configuration
+  chatMaxTokens: "4000"
+  chatTemperature: "0.7"
+  openaiDefaultModel: "gpt-4o"
+  openaiApiTimeout: "120"
+
+  # OpenRouter configuration
+  openrouterBaseUrl: "https://openrouter.ai/api/v1"
+
+  # Qwen API configuration
+  qwenClientId: "f0304373b74a44d2b584a3fb70ca9e56"
+  qwenTokenUrl: "https://chat.qwen.ai/api/v1/oauth2/token"
+  qwenBaseUrl: "https://portal.qwen.ai/v1"
+  qwenCheckIntervalMin: "30"
+  qwenRefreshThresholdMs: "3600000"
+  qwenProxyList: ""
+  model: "qwen3-coder-plus"
+
+  # MCP Server configuration
+  mcpServerHost: "0.0.0.0"
+  mcpServerPort: "8001"
+  mcpToolTimeout: "30"
+
+  # Rate limiting configuration
+  rateLimitRequestsPerMinute: "10"
+  rateLimitWindowSeconds: "60"
+
+  # Content size limits
+  maxMessageContentSize: "32768"
+
+# Secrets (sensitive data)
+# IMPORTANT: Override these values in a separate values file or via --set
+# Never commit actual secret values to version control
+secrets:
+  # Database URL with SSL/TLS for Neon PostgreSQL
+  # Format: postgresql+psycopg://user:password@host:5432/database?sslmode=require
+  # Neon requires SSL - ensure sslmode=require is included
+  databaseUrl: "postgresql+psycopg://user:password@host:5432/creatorvault?sslmode=require"
+  betterAuthSecret: "change-me-random-secret"
+  openaiApiKey: ""
+  openrouterApiKey: ""
+  qwenRefreshToken: ""
+
+# Liveness probe configuration
+livenessProbe:
+  httpGet:
+    path: /health
+    port: 8000
+  initialDelaySeconds: 30
+  periodSeconds: 10
+  timeoutSeconds: 5
+  successThreshold: 1
+  failureThreshold: 3
+
+# Readiness probe configuration
+readinessProbe:
+  httpGet:
+    path: /health
+    port: 8000
+  initialDelaySeconds: 10
+  periodSeconds: 5
+  timeoutSeconds: 3
+  successThreshold: 1
+  failureThreshold: 3
+
+# Startup probe configuration
+startupProbe:
+  httpGet:
+    path: /health
+    port: 8000
+  initialDelaySeconds: 0
+  periodSeconds: 10
+  timeoutSeconds: 3
+  successThreshold: 1
+  failureThreshold: 30

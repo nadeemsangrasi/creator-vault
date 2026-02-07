@@ -1,0 +1,175 @@
+# Production environment overrides for creatorvault-frontend
+# These values override the defaults in values.yaml for production deployments
+
+# Production replicas for high availability
+replicaCount: 3
+
+# Image configuration for production
+image:
+  repository: creatorvault/frontend
+  pullPolicy: IfNotPresent
+  tag: "v1.0.0"
+
+# Production-specific pod annotations
+podAnnotations:
+  environment: "production"
+  prometheus.io/scrape: "true"
+  prometheus.io/port: "3000"
+  prometheus.io/path: "/api/metrics"
+
+# Production resources with higher limits
+resources:
+  limits:
+    cpu: 1000m
+    memory: 1Gi
+  requests:
+    cpu: 500m
+    memory: 512Mi
+
+# Enable autoscaling for production
+autoscaling:
+  enabled: true
+  minReplicas: 3
+  maxReplicas: 20
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: 80
+
+# Production ingress configuration
+ingress:
+  enabled: true
+  className: "nginx"
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/rate-limit: "100"
+    nginx.ingress.kubernetes.io/limit-rps: "10"
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "60"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "60"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "60"
+  hosts:
+    - host: creatorvault.io
+      paths:
+        - path: /
+          pathType: Prefix
+    - host: www.creatorvault.io
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: creatorvault-frontend-prod-tls
+      hosts:
+        - creatorvault.io
+        - www.creatorvault.io
+
+# Production environment variables
+env:
+  NODE_ENV: production
+  NEXT_PUBLIC_API_URL: "https://api.creatorvault.io"
+  BETTER_AUTH_URL: "https://api.creatorvault.io/api/auth"
+  NEXT_PUBLIC_ENABLE_ANALYTICS: "true"
+  # Production optimizations
+  NEXT_TELEMETRY_DISABLED: "1"
+
+# Strict probes for production
+livenessProbe:
+  httpGet:
+    path: /api/health
+    port: http
+  initialDelaySeconds: 30
+  periodSeconds: 10
+  timeoutSeconds: 5
+  successThreshold: 1
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /api/health
+    port: http
+  initialDelaySeconds: 10
+  periodSeconds: 5
+  timeoutSeconds: 3
+  successThreshold: 1
+  failureThreshold: 3
+
+startupProbe:
+  httpGet:
+    path: /api/health
+    port: http
+  initialDelaySeconds: 0
+  periodSeconds: 5
+  timeoutSeconds: 3
+  successThreshold: 1
+  failureThreshold: 30
+
+# Enable pod disruption budget for production
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 2
+
+# Production affinity rules for high availability
+affinity:
+  podAntiAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      - labelSelector:
+          matchExpressions:
+            - key: app.kubernetes.io/name
+              operator: In
+              values:
+                - creatorvault-frontend
+        topologyKey: kubernetes.io/hostname
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - creatorvault-frontend
+          topologyKey: topology.kubernetes.io/zone
+
+# Node selector for production nodes
+nodeSelector:
+  node.kubernetes.io/instance-type: "production"
+
+# Enable network policy for production
+networkPolicy:
+  enabled: true
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+      - namespaceSelector:
+          matchLabels:
+            name: ingress-nginx
+      ports:
+      - protocol: TCP
+        port: 3000
+  egress:
+    # Allow egress to backend service
+    - to:
+      - podSelector:
+          matchLabels:
+            app.kubernetes.io/name: creatorvault-backend
+      ports:
+      - protocol: TCP
+        port: 8000
+    # Allow DNS resolution
+    - to:
+      - namespaceSelector:
+          matchLabels:
+            name: kube-system
+      ports:
+      - protocol: TCP
+        port: 53
+      - protocol: UDP
+        port: 53
+    # Allow HTTPS egress for external APIs
+    - to:
+      - namespaceSelector: {}
+      ports:
+      - protocol: TCP
+        port: 443

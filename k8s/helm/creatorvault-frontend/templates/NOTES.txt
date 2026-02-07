@@ -1,0 +1,96 @@
+Thank you for installing {{ .Chart.Name }}!
+
+Your release is named {{ .Release.Name }}.
+
+To learn more about the release, try:
+
+  $ helm status {{ .Release.Name }} -n {{ .Release.Namespace }}
+  $ helm get all {{ .Release.Name }} -n {{ .Release.Namespace }}
+
+=============================================================================
+CreatorVault Frontend - Next.js Application
+=============================================================================
+
+1. Get the application URL:
+
+{{- if eq .Values.service.type "LoadBalancer" }}
+
+  NOTE: It may take a few minutes for the LoadBalancer IP to be available.
+
+  For Minikube, you need to run 'minikube tunnel' in a separate terminal.
+
+  You can watch the status by running:
+
+    $ kubectl get svc {{ include "creatorvault-frontend.fullname" . }} -n {{ .Release.Namespace }} --watch
+
+  Once the EXTERNAL-IP is available, access the application at:
+
+    export SERVICE_IP=$(kubectl get svc {{ include "creatorvault-frontend.fullname" . }} -n {{ .Release.Namespace }} -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+    echo "Frontend URL: http://$SERVICE_IP:{{ .Values.service.port }}"
+
+{{- else if eq .Values.service.type "NodePort" }}
+
+  export NODE_PORT=$(kubectl get svc {{ include "creatorvault-frontend.fullname" . }} -n {{ .Release.Namespace }} -o jsonpath='{.spec.ports[0].nodePort}')
+  export NODE_IP=$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[0].address}')
+  echo "Frontend URL: http://$NODE_IP:$NODE_PORT"
+
+{{- else if eq .Values.service.type "ClusterIP" }}
+
+  To access the application from outside the cluster, use port-forward:
+
+    $ kubectl port-forward svc/{{ include "creatorvault-frontend.fullname" . }} -n {{ .Release.Namespace }} 3000:{{ .Values.service.port }}
+
+  Then access the application at: http://localhost:3000
+
+{{- end }}
+
+2. Check pod status:
+
+    $ kubectl get pods -n {{ .Release.Namespace }} -l app.kubernetes.io/name={{ include "creatorvault-frontend.name" . }}
+
+3. View logs:
+
+    $ kubectl logs -n {{ .Release.Namespace }} -l app.kubernetes.io/name={{ include "creatorvault-frontend.name" . }} --tail=100 -f
+
+4. Health check:
+
+    $ kubectl exec -n {{ .Release.Namespace }} deployment/{{ include "creatorvault-frontend.fullname" . }} -- curl -f http://localhost:3000/api/health
+
+{{- if .Values.autoscaling.enabled }}
+
+5. Horizontal Pod Autoscaler status:
+
+    $ kubectl get hpa {{ include "creatorvault-frontend.fullname" . }} -n {{ .Release.Namespace }}
+
+{{- end }}
+
+=============================================================================
+Configuration
+=============================================================================
+
+Environment: {{ .Values.env.nodeEnv }}
+Replicas: {{ .Values.replicaCount }}
+{{- if .Values.autoscaling.enabled }}
+Autoscaling: Enabled (min: {{ .Values.autoscaling.minReplicas }}, max: {{ .Values.autoscaling.maxReplicas }})
+{{- else }}
+Autoscaling: Disabled
+{{- end }}
+
+Backend API URL: {{ .Values.env.apiUrl }}
+
+=============================================================================
+Troubleshooting
+=============================================================================
+
+If pods are not starting:
+
+1. Check pod events:
+   $ kubectl describe pod -n {{ .Release.Namespace }} -l app.kubernetes.io/name={{ include "creatorvault-frontend.name" . }}
+
+2. Check pod logs:
+   $ kubectl logs -n {{ .Release.Namespace }} -l app.kubernetes.io/name={{ include "creatorvault-frontend.name" . }}
+
+3. Verify ConfigMap:
+   $ kubectl get configmap {{ include "creatorvault-frontend.fullname" . }}-config -n {{ .Release.Namespace }} -o yaml
+
+For more information, visit: https://github.com/creatorvault/creatorvault

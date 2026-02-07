@@ -1,0 +1,32 @@
+apiVersion: v2
+name: creatorvault-frontend
+description: A Helm chart for CreatorVault Frontend (Next.js 16)
+type: application
+
+# Chart version - increment this when making changes to the chart
+version: 0.1.0
+
+# Application version - the version of the frontend application being deployed
+appVersion: "1.0.0"
+
+# Maintainers information
+maintainers:
+  - name: CreatorVault Team
+    email: team@creatorvault.io
+
+# Keywords for chart discovery
+keywords:
+  - nextjs
+  - frontend
+  - creatorvault
+  - content-management
+
+# Home page URL
+home: https://github.com/creatorvault/creatorvault
+
+# Source code URLs
+sources:
+  - https://github.com/creatorvault/creatorvault
+
+# Minimum Kubernetes version required
+kubeVersion: ">=1.27.0"

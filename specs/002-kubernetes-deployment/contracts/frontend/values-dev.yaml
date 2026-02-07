@@ -1,0 +1,89 @@
+# Development environment overrides for creatorvault-frontend
+# These values override the defaults in values.yaml for development deployments
+
+# Reduced replicas for development
+replicaCount: 1
+
+# Image configuration for development
+image:
+  repository: creatorvault/frontend
+  pullPolicy: Always
+  tag: "dev-latest"
+
+# Development-specific pod annotations
+podAnnotations:
+  environment: "development"
+
+# Reduced resources for development
+resources:
+  limits:
+    cpu: 300m
+    memory: 384Mi
+  requests:
+    cpu: 100m
+    memory: 128Mi
+
+# Disable autoscaling in development
+autoscaling:
+  enabled: false
+
+# Development ingress configuration
+ingress:
+  enabled: true
+  className: "nginx"
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-staging"
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+  hosts:
+    - host: dev.creatorvault.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: creatorvault-frontend-dev-tls
+      hosts:
+        - dev.creatorvault.example.com
+
+# Development environment variables
+env:
+  NODE_ENV: development
+  NEXT_PUBLIC_API_URL: "http://creatorvault-backend.creatorvault-dev.svc.cluster.local:8000"
+  BETTER_AUTH_URL: "http://creatorvault-backend.creatorvault-dev.svc.cluster.local:8000/api/auth"
+  NEXT_PUBLIC_ENABLE_ANALYTICS: "false"
+  # Enable Next.js development features
+  NEXT_PUBLIC_DEBUG: "true"
+
+# Relaxed probes for development
+livenessProbe:
+  httpGet:
+    path: /api/health
+    port: http
+  initialDelaySeconds: 60
+  periodSeconds: 30
+  timeoutSeconds: 10
+  failureThreshold: 5
+
+readinessProbe:
+  httpGet:
+    path: /api/health
+    port: http
+  initialDelaySeconds: 30
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 5
+
+startupProbe:
+  httpGet:
+    path: /api/health
+    port: http
+  initialDelaySeconds: 0
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 60
+
+# Disable pod disruption budget in development
+podDisruptionBudget:
+  enabled: false
+
+# Simple affinity for development
+affinity: {}
