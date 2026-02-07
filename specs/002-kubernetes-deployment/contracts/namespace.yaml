@@ -1,0 +1,209 @@
+---
+# Namespace for CreatorVault Development Environment
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: creatorvault-dev
+  labels:
+    name: creatorvault-dev
+    environment: development
+    app.kubernetes.io/part-of: creatorvault
+    app.kubernetes.io/managed-by: kubectl
+  annotations:
+    description: "Development environment for CreatorVault application"
+
+---
+# Namespace for CreatorVault Staging Environment
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: creatorvault-staging
+  labels:
+    name: creatorvault-staging
+    environment: staging
+    app.kubernetes.io/part-of: creatorvault
+    app.kubernetes.io/managed-by: kubectl
+  annotations:
+    description: "Staging environment for CreatorVault application"
+
+---
+# Namespace for CreatorVault Production Environment
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: creatorvault-prod
+  labels:
+    name: creatorvault-prod
+    environment: production
+    app.kubernetes.io/part-of: creatorvault
+    app.kubernetes.io/managed-by: kubectl
+  annotations:
+    description: "Production environment for CreatorVault application"
+
+---
+# Resource Quota for Development Namespace
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: dev-resource-quota
+  namespace: creatorvault-dev
+spec:
+  hard:
+    requests.cpu: "4"
+    requests.memory: 8Gi
+    limits.cpu: "8"
+    limits.memory: 16Gi
+    persistentvolumeclaims: "5"
+    services.loadbalancers: "1"
+
+---
+# Resource Quota for Staging Namespace
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: staging-resource-quota
+  namespace: creatorvault-staging
+spec:
+  hard:
+    requests.cpu: "8"
+    requests.memory: 16Gi
+    limits.cpu: "16"
+    limits.memory: 32Gi
+    persistentvolumeclaims: "10"
+    services.loadbalancers: "2"
+
+---
+# Resource Quota for Production Namespace
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: prod-resource-quota
+  namespace: creatorvault-prod
+spec:
+  hard:
+    requests.cpu: "20"
+    requests.memory: 40Gi
+    limits.cpu: "40"
+    limits.memory: 80Gi
+    persistentvolumeclaims: "20"
+    services.loadbalancers: "3"
+
+---
+# Limit Range for Development Namespace
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: dev-limit-range
+  namespace: creatorvault-dev
+spec:
+  limits:
+  - max:
+      cpu: "2"
+      memory: 4Gi
+    min:
+      cpu: "50m"
+      memory: 64Mi
+    default:
+      cpu: "500m"
+      memory: 512Mi
+    defaultRequest:
+      cpu: "100m"
+      memory: 128Mi
+    type: Container
+  - max:
+      cpu: "4"
+      memory: 8Gi
+    min:
+      cpu: "100m"
+      memory: 128Mi
+    type: Pod
+
+---
+# Limit Range for Staging Namespace
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: staging-limit-range
+  namespace: creatorvault-staging
+spec:
+  limits:
+  - max:
+      cpu: "4"
+      memory: 8Gi
+    min:
+      cpu: "100m"
+      memory: 128Mi
+    default:
+      cpu: "1"
+      memory: 1Gi
+    defaultRequest:
+      cpu: "250m"
+      memory: 256Mi
+    type: Container
+  - max:
+      cpu: "8"
+      memory: 16Gi
+    min:
+      cpu: "200m"
+      memory: 256Mi
+    type: Pod
+
+---
+# Limit Range for Production Namespace
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: prod-limit-range
+  namespace: creatorvault-prod
+spec:
+  limits:
+  - max:
+      cpu: "8"
+      memory: 16Gi
+    min:
+      cpu: "100m"
+      memory: 128Mi
+    default:
+      cpu: "2"
+      memory: 2Gi
+    defaultRequest:
+      cpu: "500m"
+      memory: 512Mi
+    type: Container
+  - max:
+      cpu: "16"
+      memory: 32Gi
+    min:
+      cpu: "500m"
+      memory: 512Mi
+    type: Pod
+
+---
+# Network Policy for Development Namespace (Allow all traffic for development)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dev-allow-all
+  namespace: creatorvault-dev
+spec:
+  podSelector: {}
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  - {}
+  egress:
+  - {}
+
+---
+# Network Policy for Production Namespace (Default deny all, specific policies in Helm charts)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: prod-default-deny
+  namespace: creatorvault-prod
+spec:
+  podSelector: {}
+  policyTypes:
+  - Ingress
+  - Egress

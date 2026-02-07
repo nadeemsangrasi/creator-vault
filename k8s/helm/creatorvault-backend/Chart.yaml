@@ -1,0 +1,24 @@
+apiVersion: v2
+name: creatorvault-backend
+description: Helm chart for CreatorVault FastAPI backend application
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+
+keywords:
+  - creatorvault
+  - fastapi
+  - backend
+  - api
+  - content-management
+
+maintainers:
+  - name: CreatorVault Team
+    email: team@creatorvault.dev
+
+home: https://github.com/creatorvault/creatorvault
+sources:
+  - https://github.com/creatorvault/creatorvault
+
+# Minimum Kubernetes version
+kubeVersion: ">=1.27.0"

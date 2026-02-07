@@ -1,0 +1,48 @@
+# Development environment overrides for creatorvault-backend
+# These values override the defaults in values.yaml for development deployments
+
+replicaCount: 1
+
+image:
+  tag: "dev-latest"
+  pullPolicy: Always
+
+resources:
+  limits:
+    cpu: 500m
+    memory: 512Mi
+  requests:
+    cpu: 100m
+    memory: 128Mi
+
+autoscaling:
+  enabled: false
+
+env:
+  logLevel: "DEBUG"
+  allowedOrigins: "http://localhost:3000,http://creatorvault-frontend.creatorvault.svc.cluster.local:3000"
+
+# More relaxed probe timings for development
+livenessProbe:
+  initialDelaySeconds: 60
+  periodSeconds: 30
+  timeoutSeconds: 10
+  failureThreshold: 5
+
+readinessProbe:
+  initialDelaySeconds: 30
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 5
+
+startupProbe:
+  initialDelaySeconds: 0
+  periodSeconds: 15
+  timeoutSeconds: 5
+  failureThreshold: 40
+
+podDisruptionBudget:
+  enabled: false
+
+migration:
+  enabled: true

@@ -1,0 +1,213 @@
+# Production environment overrides for creatorvault-backend
+# These values override the defaults in values.yaml for production deployments
+
+# Production replicas for high availability
+replicaCount: 3
+
+# Image configuration for production
+image:
+  repository: creatorvault/backend
+  pullPolicy: IfNotPresent
+  tag: "v1.0.0"
+
+# Production-specific pod annotations
+podAnnotations:
+  environment: "production"
+  prometheus.io/scrape: "true"
+  prometheus.io/port: "8000"
+  prometheus.io/path: "/metrics"
+
+# Production resources with higher limits
+resources:
+  limits:
+    cpu: 2000m
+    memory: 2Gi
+  requests:
+    cpu: 1000m
+    memory: 1Gi
+
+# Enable autoscaling for production
+autoscaling:
+  enabled: true
+  minReplicas: 3
+  maxReplicas: 20
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: 80
+
+# Production ingress configuration
+ingress:
+  enabled: true
+  className: "nginx"
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/rate-limit: "100"
+    nginx.ingress.kubernetes.io/limit-rps: "20"
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "60"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "60"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "60"
+    nginx.ingress.kubernetes.io/enable-cors: "true"
+    nginx.ingress.kubernetes.io/cors-allow-methods: "GET, POST, PUT, DELETE, PATCH, OPTIONS"
+    nginx.ingress.kubernetes.io/cors-allow-credentials: "true"
+  hosts:
+    - host: api.creatorvault.io
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: creatorvault-backend-prod-tls
+      hosts:
+        - api.creatorvault.io
+
+# Production environment variables
+env:
+  ENVIRONMENT: production
+  API_V1_PREFIX: "/api/v1"
+  PROJECT_NAME: "CreatorVault API"
+  BACKEND_CORS_ORIGINS: '["https://creatorvault.io","https://www.creatorvault.io"]'
+  LOG_LEVEL: "info"
+  WORKERS_COUNT: "8"
+  # Production optimizations
+  DEBUG: "false"
+  RELOAD: "false"
+
+# Production database configuration (Neon Serverless PostgreSQL)
+database:
+  host: "ep-cool-meadow-123456.us-east-2.aws.neon.tech"
+  port: "5432"
+  name: "creatorvault_prod"
+  user: "creatorvault_prod"
+  sslMode: "require"
+  poolSize: "30"
+  maxOverflow: "20"
+  poolTimeout: "30"
+  poolRecycle: "3600"
+
+# Migration configuration for production
+migration:
+  enabled: true
+  resources:
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+    requests:
+      cpu: 500m
+      memory: 512Mi
+
+# Strict probes for production
+livenessProbe:
+  httpGet:
+    path: /health
+    port: http
+  initialDelaySeconds: 30
+  periodSeconds: 10
+  timeoutSeconds: 5
+  successThreshold: 1
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /health/ready
+    port: http
+  initialDelaySeconds: 10
+  periodSeconds: 5
+  timeoutSeconds: 3
+  successThreshold: 1
+  failureThreshold: 3
+
+startupProbe:
+  httpGet:
+    path: /health
+    port: http
+  initialDelaySeconds: 0
+  periodSeconds: 5
+  timeoutSeconds: 3
+  successThreshold: 1
+  failureThreshold: 30
+
+# Enable pod disruption budget for production
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 2
+
+# Production affinity rules for high availability
+affinity:
+  podAntiAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      - labelSelector:
+          matchExpressions:
+            - key: app.kubernetes.io/name
+              operator: In
+              values:
+                - creatorvault-backend
+        topologyKey: kubernetes.io/hostname
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - creatorvault-backend
+          topologyKey: topology.kubernetes.io/zone
+
+# Node selector for production nodes
+nodeSelector:
+  node.kubernetes.io/instance-type: "production"
+
+# Enable network policy for production
+networkPolicy:
+  enabled: true
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # Allow ingress from frontend pods
+    - from:
+      - podSelector:
+          matchLabels:
+            app.kubernetes.io/name: creatorvault-frontend
+      ports:
+      - protocol: TCP
+        port: 8000
+    # Allow ingress from ingress controller
+    - from:
+      - namespaceSelector:
+          matchLabels:
+            name: ingress-nginx
+      ports:
+      - protocol: TCP
+        port: 8000
+  egress:
+    # Allow egress to Neon database (external)
+    - to:
+      - namespaceSelector: {}
+      ports:
+      - protocol: TCP
+        port: 5432
+    # Allow DNS resolution
+    - to:
+      - namespaceSelector:
+          matchLabels:
+            name: kube-system
+      ports:
+      - protocol: TCP
+        port: 53
+      - protocol: UDP
+        port: 53
+    # Allow HTTPS egress for external APIs
+    - to:
+      - namespaceSelector: {}
+      ports:
+      - protocol: TCP
+        port: 443
+
+# Enable service monitor for production
+serviceMonitor:
+  enabled: true
+  interval: 30s
+  scrapeTimeout: 10s
+  path: /metrics

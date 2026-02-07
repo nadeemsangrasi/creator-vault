@@ -1,0 +1,27 @@
+{{/*
+ConfigMap for CreatorVault Frontend
+Stores non-sensitive configuration values
+*/}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "creatorvault-frontend.fullname" . }}-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "creatorvault-frontend.labels" . | nindent 4 }}
+data:
+  # Node environment
+  NODE_ENV: {{ .Values.env.nodeEnv | quote }}
+
+  # Backend API URL (Kubernetes service discovery)
+  NEXT_PUBLIC_API_URL: {{ .Values.env.apiUrl | quote }}
+
+  # Better Auth configuration
+  BETTER_AUTH_URL: {{ .Values.env.betterAuthUrl | quote }}
+
+  # Application configuration
+  PORT: {{ .Values.service.port | quote }}
+  HOSTNAME: "0.0.0.0"
+
+  # Next.js configuration
+  NEXT_TELEMETRY_DISABLED: "1"

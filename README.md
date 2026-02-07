@@ -2,7 +2,7 @@
 
 > **A privacy-first, full-stack platform with MCP-powered AI chatbot for content creators to capture ideas, organize drafts, and leverage intelligent assistance for brainstorming.**
 
-![Project Status](https://img.shields.io/badge/Status-Phase_3:_AI_Chatbot-blue)
+![Project Status](https://img.shields.io/badge/Status-Phase_4:_Kubernetes-blue)
 ![License](https://img.shields.io/badge/License-MIT-green)
 ![Tech Stack](https://img.shields.io/badge/Stack-Next.js_16_|_FastAPI_|_MCP_|_OpenAI_Agent_SDK-purple)
 
@@ -396,6 +396,97 @@ docker-compose logs -f
 docker-compose down
 ```
 
+### 4. Kubernetes Deployment (Production)
+
+CreatorVault includes production-ready Kubernetes deployment with Helm charts for local (Minikube) and cloud deployments.
+
+#### Quick Start with Minikube
+
+```bash
+# 1. Start Minikube
+minikube start --cpus=6 --memory=12288
+
+# 2. Run automated deployment
+./scripts/k8s/deploy-minikube.sh dev
+
+# 3. Start tunnel (in separate terminal)
+minikube tunnel
+
+# 4. Get frontend URL
+kubectl get svc creatorvault-frontend -n creatorvault
+
+# 5. Access application
+open http://<EXTERNAL-IP>:3000
+```
+
+#### Manual Kubernetes Deployment
+
+```bash
+# 1. Create namespace
+kubectl apply -f k8s/helm/namespace.yaml
+
+# 2. Create secrets
+kubectl create secret generic creatorvault-backend-secret \
+  --namespace creatorvault \
+  --from-literal=database-url="postgresql+psycopg://..." \
+  --from-literal=better-auth-secret="$(openssl rand -base64 32)"
+
+# 3. Deploy backend with Helm
+helm install creatorvault-backend ./k8s/helm/creatorvault-backend \
+  --namespace creatorvault \
+  --values ./k8s/helm/creatorvault-backend/values-dev.yaml \
+  --wait
+
+# 4. Deploy frontend with Helm
+helm install creatorvault-frontend ./k8s/helm/creatorvault-frontend \
+  --namespace creatorvault \
+  --values ./k8s/helm/creatorvault-frontend/values-dev.yaml \
+  --wait
+
+# 5. Verify deployment
+./scripts/k8s/verify-deployment.sh creatorvault
+```
+
+#### Cloud Deployment (GKE/EKS/AKS)
+
+```bash
+# Build and push images to registry
+docker build -t registry.example.com/creatorvault-backend:v1.0.0 ./backend
+docker build -t registry.example.com/creatorvault-frontend:v1.0.0 ./frontend
+docker push registry.example.com/creatorvault-backend:v1.0.0
+docker push registry.example.com/creatorvault-frontend:v1.0.0
+
+# Deploy with production values
+helm install creatorvault-backend ./k8s/helm/creatorvault-backend \
+  --namespace creatorvault \
+  --values ./k8s/helm/creatorvault-backend/values-prod.yaml \
+  --set image.repository=registry.example.com/creatorvault-backend \
+  --set image.tag=v1.0.0
+
+helm install creatorvault-frontend ./k8s/helm/creatorvault-frontend \
+  --namespace creatorvault \
+  --values ./k8s/helm/creatorvault-frontend/values-prod.yaml \
+  --set image.repository=registry.example.com/creatorvault-frontend \
+  --set image.tag=v1.0.0
+```
+
+**Kubernetes Features:**
+- ✅ Helm charts for backend and frontend
+- ✅ Environment-specific configurations (dev/prod)
+- ✅ Health probes (liveness, readiness, startup)
+- ✅ Horizontal Pod Autoscaling (HPA)
+- ✅ Resource limits and requests
+- ✅ ConfigMaps and Secrets management
+- ✅ Service discovery via Kubernetes DNS
+- ✅ LoadBalancer for external access
+- ✅ Database migration init containers
+- ✅ PodDisruptionBudgets for high availability
+
+**Documentation:**
+- [Kubernetes Deployment Guide](./specs/002-kubernetes-deployment/DEPLOYMENT_GUIDE.md)
+- [Minikube Setup Guide](./specs/002-kubernetes-deployment/contracts/MINIKUBE_SETUP.md)
+- [Troubleshooting Guide](./specs/002-kubernetes-deployment/TROUBLESHOOTING.md)
+
 ---
 
 ## 🔌 API Documentation
@@ -549,7 +640,7 @@ uv build .
 | **I** | **In-Memory Console App** (Python CLI) | ✅ Completed |
 | **II** | **Full-Stack Web App** (Next.js/FastAPI) | ✅ Completed |
 | **III** | **AI-Powered Chatbot** (Agents & MCP) | ✅ Completed |
-| **IV** | **Local Kubernetes** (Minikube + Helm) | 📅 Planned |
+| **IV** | **Local Kubernetes** (Minikube + Helm) | ✅ Completed |
 | **V** | **Cloud Deployment** (DOKS + Kafka/Dapr) | 📅 Planned |
 
 ### Phase III Achievements ✅
@@ -561,6 +652,19 @@ uv build .
 - ✅ Tool execution tracking
 - ✅ Floating chat widget
 - ✅ Better Auth JWT verification for MCP tools
+
+### Phase IV Achievements ✅
+- ✅ Multi-stage Docker builds for frontend and backend
+- ✅ Production-ready Helm charts with templates
+- ✅ Environment-specific configurations (dev/prod)
+- ✅ Health probes (liveness, readiness, startup)
+- ✅ Horizontal Pod Autoscaling (HPA)
+- ✅ ConfigMaps and Secrets management
+- ✅ Service discovery via Kubernetes DNS
+- ✅ Database migration init containers
+- ✅ Minikube deployment automation
+- ✅ Comprehensive deployment and troubleshooting guides
+- ✅ AI-assisted operations documentation (Docker AI, kubectl-ai, Kagent)
 
 ---
 

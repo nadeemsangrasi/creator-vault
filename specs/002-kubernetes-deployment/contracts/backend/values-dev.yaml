@@ -1,0 +1,120 @@
+# Development environment overrides for creatorvault-backend
+# These values override the defaults in values.yaml for development deployments
+
+# Reduced replicas for development
+replicaCount: 1
+
+# Image configuration for development
+image:
+  repository: creatorvault/backend
+  pullPolicy: Always
+  tag: "dev-latest"
+
+# Development-specific pod annotations
+podAnnotations:
+  environment: "development"
+
+# Reduced resources for development
+resources:
+  limits:
+    cpu: 500m
+    memory: 512Mi
+  requests:
+    cpu: 200m
+    memory: 256Mi
+
+# Disable autoscaling in development
+autoscaling:
+  enabled: false
+
+# Development ingress configuration
+ingress:
+  enabled: true
+  className: "nginx"
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-staging"
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+    nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+  hosts:
+    - host: api-dev.creatorvault.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: creatorvault-backend-dev-tls
+      hosts:
+        - api-dev.creatorvault.example.com
+
+# Development environment variables
+env:
+  ENVIRONMENT: development
+  API_V1_PREFIX: "/api/v1"
+  PROJECT_NAME: "CreatorVault API (Dev)"
+  BACKEND_CORS_ORIGINS: '["http://localhost:3000","http://dev.creatorvault.example.com"]'
+  LOG_LEVEL: "debug"
+  WORKERS_COUNT: "2"
+  # Enable debug features
+  DEBUG: "true"
+  RELOAD: "true"
+
+# Development database configuration
+database:
+  host: "postgres.creatorvault-dev.svc.cluster.local"
+  port: "5432"
+  name: "creatorvault_dev"
+  user: "creatorvault_dev"
+  sslMode: "prefer"
+  poolSize: "10"
+  maxOverflow: "5"
+  poolTimeout: "30"
+  poolRecycle: "3600"
+
+# Migration configuration for development
+migration:
+  enabled: true
+  resources:
+    limits:
+      cpu: 300m
+      memory: 256Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+
+# Relaxed probes for development
+livenessProbe:
+  httpGet:
+    path: /health
+    port: http
+  initialDelaySeconds: 60
+  periodSeconds: 30
+  timeoutSeconds: 10
+  failureThreshold: 5
+
+readinessProbe:
+  httpGet:
+    path: /health/ready
+    port: http
+  initialDelaySeconds: 30
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 5
+
+startupProbe:
+  httpGet:
+    path: /health
+    port: http
+  initialDelaySeconds: 0
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 60
+
+# Disable pod disruption budget in development
+podDisruptionBudget:
+  enabled: false
+
+# Simple affinity for development
+affinity: {}
+
+# Disable service monitor in development
+serviceMonitor:
+  enabled: false

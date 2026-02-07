@@ -1,0 +1,290 @@
+# Default values for creatorvault-backend
+# This is a YAML-formatted file.
+# Declare variables to be passed into your templates.
+
+# Number of replicas for the backend deployment
+replicaCount: 2
+
+# Container image configuration
+image:
+  # Image repository
+  repository: creatorvault/backend
+  # Image pull policy (Always, IfNotPresent, Never)
+  pullPolicy: IfNotPresent
+  # Overrides the image tag whose default is the chart appVersion
+  tag: ""
+
+# Image pull secrets for private registries
+imagePullSecrets: []
+
+# Override the name of the chart
+nameOverride: ""
+# Override the full name of the release
+fullnameOverride: ""
+
+# Service account configuration
+serviceAccount:
+  # Specifies whether a service account should be created
+  create: true
+  # Automatically mount a ServiceAccount's API credentials
+  automount: true
+  # Annotations to add to the service account
+  annotations: {}
+  # The name of the service account to use
+  name: ""
+
+# Pod annotations
+podAnnotations: {}
+
+# Pod labels
+podLabels: {}
+
+# Pod security context
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+
+# Container security context
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+    - ALL
+  readOnlyRootFilesystem: false
+  runAsNonRoot: true
+  runAsUser: 1000
+
+# Service configuration
+service:
+  # Service type (ClusterIP, NodePort, LoadBalancer)
+  type: ClusterIP
+  # Service port
+  port: 8000
+  # Target port on the container
+  targetPort: 8000
+  # Annotations for the service
+  annotations: {}
+
+# Ingress configuration
+ingress:
+  enabled: false
+  className: "nginx"
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+  hosts:
+    - host: api.creatorvault.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: creatorvault-backend-tls
+      hosts:
+        - api.creatorvault.example.com
+
+# Resource requests and limits
+resources:
+  limits:
+    cpu: 1000m
+    memory: 1Gi
+  requests:
+    cpu: 500m
+    memory: 512Mi
+
+# Liveness probe configuration
+livenessProbe:
+  httpGet:
+    path: /health
+    port: http
+  initialDelaySeconds: 30
+  periodSeconds: 10
+  timeoutSeconds: 5
+  successThreshold: 1
+  failureThreshold: 3
+
+# Readiness probe configuration
+readinessProbe:
+  httpGet:
+    path: /health/ready
+    port: http
+  initialDelaySeconds: 10
+  periodSeconds: 5
+  timeoutSeconds: 3
+  successThreshold: 1
+  failureThreshold: 3
+
+# Startup probe configuration
+startupProbe:
+  httpGet:
+    path: /health
+    port: http
+  initialDelaySeconds: 0
+  periodSeconds: 5
+  timeoutSeconds: 3
+  successThreshold: 1
+  failureThreshold: 30
+
+# Horizontal Pod Autoscaler configuration
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: 80
+
+# Node selector for pod assignment
+nodeSelector: {}
+
+# Tolerations for pod assignment
+tolerations: []
+
+# Affinity rules for pod assignment
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - creatorvault-backend
+          topologyKey: kubernetes.io/hostname
+
+# Database migration init container configuration
+migration:
+  enabled: true
+  # Use the same image as the main container
+  image:
+    repository: creatorvault/backend
+    tag: ""
+    pullPolicy: IfNotPresent
+  # Migration command to run
+  command:
+    - "alembic"
+    - "upgrade"
+    - "head"
+  # Resource limits for migration container
+  resources:
+    limits:
+      cpu: 500m
+      memory: 512Mi
+    requests:
+      cpu: 250m
+      memory: 256Mi
+
+# Environment variables
+env:
+  # FastAPI environment
+  ENVIRONMENT: production
+  # API configuration
+  API_V1_PREFIX: "/api/v1"
+  PROJECT_NAME: "CreatorVault API"
+  # CORS configuration
+  BACKEND_CORS_ORIGINS: '["http://localhost:3000"]'
+  # Logging
+  LOG_LEVEL: "info"
+  # Workers configuration
+  WORKERS_COUNT: "4"
+
+# Database configuration
+database:
+  # Database host (will be overridden per environment)
+  host: "postgres.creatorvault.svc.cluster.local"
+  port: "5432"
+  name: "creatorvault"
+  user: "creatorvault"
+  # SSL mode for database connection
+  sslMode: "require"
+  # Connection pool settings
+  poolSize: "20"
+  maxOverflow: "10"
+  poolTimeout: "30"
+  poolRecycle: "3600"
+
+# Secrets configuration (values should be provided via external secret management)
+secrets:
+  # Database password (should be provided via sealed secrets or external secrets operator)
+  databasePassword: ""
+  # JWT secret key for token signing
+  jwtSecretKey: ""
+  # JWT algorithm
+  jwtAlgorithm: "HS256"
+  # Access token expiration (in minutes)
+  accessTokenExpireMinutes: "30"
+  # Refresh token expiration (in days)
+  refreshTokenExpireDays: "7"
+  # Better Auth secret
+  betterAuthSecret: ""
+  # Encryption key for sensitive data
+  encryptionKey: ""
+
+# ConfigMap data for additional configuration
+configMap:
+  data: {}
+
+# Volume mounts
+volumeMounts: []
+
+# Volumes
+volumes: []
+
+# Pod disruption budget
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+# Network policy
+networkPolicy:
+  enabled: false
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+      - podSelector:
+          matchLabels:
+            app.kubernetes.io/name: creatorvault-frontend
+      - namespaceSelector:
+          matchLabels:
+            name: ingress-nginx
+      ports:
+      - protocol: TCP
+        port: 8000
+  egress:
+    # Allow egress to database
+    - to:
+      - podSelector:
+          matchLabels:
+            app: postgres
+      ports:
+      - protocol: TCP
+        port: 5432
+    # Allow DNS resolution
+    - to:
+      - namespaceSelector:
+          matchLabels:
+            name: kube-system
+      ports:
+      - protocol: TCP
+        port: 53
+      - protocol: UDP
+        port: 53
+    # Allow HTTPS egress for external APIs
+    - to:
+      - namespaceSelector: {}
+      ports:
+      - protocol: TCP
+        port: 443
+
+# Service monitor for Prometheus (if using Prometheus Operator)
+serviceMonitor:
+  enabled: false
+  interval: 30s
+  scrapeTimeout: 10s
+  path: /metrics

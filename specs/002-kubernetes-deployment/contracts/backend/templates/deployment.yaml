@@ -1,0 +1,188 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "creatorvault-backend.fullname" . }}
+  labels:
+    {{- include "creatorvault-backend.labels" . | nindent 4 }}
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "creatorvault-backend.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        # Automatically roll deployments when ConfigMap or Secret changes
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "creatorvault-backend.labels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "creatorvault-backend.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- if .Values.migration.enabled }}
+      # Init container for database migrations
+      initContainers:
+      - name: migration
+        securityContext:
+          {{- toYaml .Values.securityContext | nindent 10 }}
+        image: {{ include "creatorvault-backend.migrationImage" . }}
+        imagePullPolicy: {{ .Values.migration.image.pullPolicy }}
+        command:
+          {{- toYaml .Values.migration.command | nindent 10 }}
+        env:
+        # Database connection string
+        - name: DATABASE_URL
+          value: {{ include "creatorvault-backend.databaseUrl" . | quote }}
+        - name: DATABASE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "creatorvault-backend.secretName" . }}
+              key: database-password
+        # Environment variables from values
+        {{- include "creatorvault-backend.env" . | nindent 8 }}
+        # Environment variables from ConfigMap
+        envFrom:
+        - configMapRef:
+            name: {{ include "creatorvault-backend.configMapName" . }}
+        resources:
+          {{- toYaml .Values.migration.resources | nindent 10 }}
+      {{- end }}
+      containers:
+      - name: {{ .Chart.Name }}
+        securityContext:
+          {{- toYaml .Values.securityContext | nindent 10 }}
+        image: {{ include "creatorvault-backend.image" . }}
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        ports:
+        - name: http
+          containerPort: {{ .Values.service.targetPort }}
+          protocol: TCP
+        # Environment variables
+        env:
+        # Database connection string
+        - name: DATABASE_URL
+          value: {{ include "creatorvault-backend.databaseUrl" . | quote }}
+        # Database password from secret
+        - name: DATABASE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "creatorvault-backend.secretName" . }}
+              key: database-password
+        # JWT secret key from secret
+        - name: JWT_SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "creatorvault-backend.secretName" . }}
+              key: jwt-secret-key
+        # JWT algorithm from secret
+        - name: JWT_ALGORITHM
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "creatorvault-backend.secretName" . }}
+              key: jwt-algorithm
+        # Access token expiration from secret
+        - name: ACCESS_TOKEN_EXPIRE_MINUTES
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "creatorvault-backend.secretName" . }}
+              key: access-token-expire-minutes
+        # Refresh token expiration from secret
+        - name: REFRESH_TOKEN_EXPIRE_DAYS
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "creatorvault-backend.secretName" . }}
+              key: refresh-token-expire-days
+        # Better Auth secret from secret
+        - name: BETTER_AUTH_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "creatorvault-backend.secretName" . }}
+              key: better-auth-secret
+        # Encryption key from secret
+        - name: ENCRYPTION_KEY
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "creatorvault-backend.secretName" . }}
+              key: encryption-key
+        # Database configuration
+        - name: DATABASE_HOST
+          value: {{ .Values.database.host | quote }}
+        - name: DATABASE_PORT
+          value: {{ .Values.database.port | quote }}
+        - name: DATABASE_NAME
+          value: {{ .Values.database.name | quote }}
+        - name: DATABASE_USER
+          value: {{ .Values.database.user | quote }}
+        - name: DATABASE_SSL_MODE
+          value: {{ .Values.database.sslMode | quote }}
+        - name: DATABASE_POOL_SIZE
+          value: {{ .Values.database.poolSize | quote }}
+        - name: DATABASE_MAX_OVERFLOW
+          value: {{ .Values.database.maxOverflow | quote }}
+        - name: DATABASE_POOL_TIMEOUT
+          value: {{ .Values.database.poolTimeout | quote }}
+        - name: DATABASE_POOL_RECYCLE
+          value: {{ .Values.database.poolRecycle | quote }}
+        # Environment variables from values
+        {{- include "creatorvault-backend.env" . | nindent 8 }}
+        # Environment variables from ConfigMap
+        envFrom:
+        - configMapRef:
+            name: {{ include "creatorvault-backend.configMapName" . }}
+        # Liveness probe - checks if the container is alive
+        {{- with .Values.livenessProbe }}
+        livenessProbe:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        # Readiness probe - checks if the container is ready to serve traffic
+        {{- with .Values.readinessProbe }}
+        readinessProbe:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        # Startup probe - checks if the application has started
+        {{- with .Values.startupProbe }}
+        startupProbe:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        # Resource requests and limits
+        resources:
+          {{- toYaml .Values.resources | nindent 10 }}
+        # Volume mounts
+        {{- with .Values.volumeMounts }}
+        volumeMounts:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+      # Volumes
+      {{- with .Values.volumes }}
+      volumes:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      # Node selector for pod assignment
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      # Affinity rules for pod assignment
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      # Tolerations for pod assignment
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

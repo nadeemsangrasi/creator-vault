@@ -1,0 +1,76 @@
+---
+# CreatorVault Namespace Configuration
+# Creates dedicated namespace for CreatorVault application with resource quotas
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: creatorvault
+  labels:
+    name: creatorvault
+    app: creatorvault
+    environment: production
+---
+# Resource Quota for creatorvault namespace
+# Limits total resource consumption to prevent cluster exhaustion
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: creatorvault-quota
+  namespace: creatorvault
+spec:
+  hard:
+    # Compute resources
+    requests.cpu: "4"
+    requests.memory: 8Gi
+    limits.cpu: "8"
+    limits.memory: 16Gi
+
+    # Storage resources
+    persistentvolumeclaims: "10"
+    requests.storage: 100Gi
+
+    # Object counts
+    pods: "20"
+    services: "10"
+    configmaps: "20"
+    secrets: "20"
+---
+# LimitRange for creatorvault namespace
+# Sets default resource limits for containers without explicit limits
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: creatorvault-limits
+  namespace: creatorvault
+spec:
+  limits:
+  # Container limits
+  - type: Container
+    default:
+      cpu: 500m
+      memory: 512Mi
+    defaultRequest:
+      cpu: 100m
+      memory: 128Mi
+    max:
+      cpu: 2000m
+      memory: 2Gi
+    min:
+      cpu: 50m
+      memory: 64Mi
+
+  # Pod limits
+  - type: Pod
+    max:
+      cpu: 4000m
+      memory: 4Gi
+    min:
+      cpu: 50m
+      memory: 64Mi
+
+  # PVC limits
+  - type: PersistentVolumeClaim
+    max:
+      storage: 50Gi
+    min:
+      storage: 1Gi

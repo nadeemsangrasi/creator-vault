@@ -1,0 +1,56 @@
+{{/*
+ConfigMap for CreatorVault Backend
+Stores non-sensitive configuration values
+*/}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "creatorvault-backend.fullname" . }}-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "creatorvault-backend.labels" . | nindent 4 }}
+data:
+  # Server configuration
+  HOST: {{ .Values.env.host | quote }}
+  PORT: {{ .Values.env.port | quote }}
+  LOG_LEVEL: {{ .Values.env.logLevel | quote }}
+
+  # CORS configuration
+  ALLOWED_ORIGINS: {{ .Values.env.allowedOrigins | quote }}
+
+  # Database connection pooling (configured in application code)
+  # - pool_size: 20 (base connection pool size)
+  # - max_overflow: 10 (additional connections beyond pool_size)
+  # - pool_pre_ping: true (verify connections before use - provides retry logic)
+  # - pool_recycle: 3600 (recycle connections after 1 hour)
+  # SSL/TLS: Enforced via DATABASE_URL connection string (sslmode=require for Neon)
+
+  # Chat configuration
+  CHAT_MAX_TOKENS: {{ .Values.env.chatMaxTokens | quote }}
+  CHAT_TEMPERATURE: {{ .Values.env.chatTemperature | quote }}
+  OPENAI_DEFAULT_MODEL: {{ .Values.env.openaiDefaultModel | quote }}
+  OPENAI_API_TIMEOUT: {{ .Values.env.openaiApiTimeout | quote }}
+
+  # OpenRouter configuration
+  OPENROUTER_BASE_URL: {{ .Values.env.openrouterBaseUrl | quote }}
+
+  # Qwen API configuration
+  QWEN_CLIENT_ID: {{ .Values.env.qwenClientId | quote }}
+  QWEN_TOKEN_URL: {{ .Values.env.qwenTokenUrl | quote }}
+  QWEN_BASE_URL: {{ .Values.env.qwenBaseUrl | quote }}
+  QWEN_CHECK_INTERVAL_MIN: {{ .Values.env.qwenCheckIntervalMin | quote }}
+  QWEN_REFRESH_THRESHOLD_MS: {{ .Values.env.qwenRefreshThresholdMs | quote }}
+  QWEN_PROXY_LIST: {{ .Values.env.qwenProxyList | quote }}
+  MODEL: {{ .Values.env.model | quote }}
+
+  # MCP Server configuration
+  MCP_SERVER_HOST: {{ .Values.env.mcpServerHost | quote }}
+  MCP_SERVER_PORT: {{ .Values.env.mcpServerPort | quote }}
+  MCP_TOOL_TIMEOUT: {{ .Values.env.mcpToolTimeout | quote }}
+
+  # Rate limiting configuration
+  RATE_LIMIT_REQUESTS_PER_MINUTE: {{ .Values.env.rateLimitRequestsPerMinute | quote }}
+  RATE_LIMIT_WINDOW_SECONDS: {{ .Values.env.rateLimitWindowSeconds | quote }}
+
+  # Content size limits
+  MAX_MESSAGE_CONTENT_SIZE: {{ .Values.env.maxMessageContentSize | quote }}
